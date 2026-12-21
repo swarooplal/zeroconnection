@@ -4,12 +4,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "tsx watch src/server.ts",
-    "start": "node dist/server.js",
+    "dev": "tsx watch --env-file=.env src/server.ts",
+    "start": "node --env-file=.env dist/server.js",
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "migrate": "tsx src/cli.ts migrate"
+    "migrate": "tsx --env-file=.env src/cli.ts migrate"
   },
   "dependencies": {
     "@fastify/cors": "^10.0.0",

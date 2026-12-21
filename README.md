@@ -11,35 +11,34 @@ Video streaming platform: customer apps (web + Android), an admin panel, and a N
 
 Designs live in Figma (customer + admin).
 
-## Run the API locally
+## Quick start on Windows
 
-You need **Node.js 20+** and **PostgreSQL 14+**.
+You need **Node.js 20.6 or newer** and **PostgreSQL** installed (you will need the password you chose for the `postgres` user).
+
+1. Double-click **`setup.bat`**. It installs the packages, asks for your PostgreSQL password, creates the database and shows your admin email and password.
+2. Double-click **`start.bat`**. It starts the API and the admin panel and opens http://localhost:5174 .
+
+Close the two black windows to stop everything.
+
+## Run the API manually (Mac / Linux / developers)
 
 ```bash
-# 1. create the database
-createdb zeroconnection            # or: psql -U postgres -c "create database zeroconnection"
-
-# 2. install and configure
 npm install
-cp apps/api/.env.example apps/api/.env
-#   then edit apps/api/.env : set DATABASE_URL, the three secrets (command is in the file),
-#   ADMIN_EMAIL and a 12+ character ADMIN_PASSWORD
-
-# 3. start (creates tables automatically, creates the owner admin on first start)
-npm run api:dev
+node scripts/setup.mjs      # creates the database and apps/api/.env with fresh secrets
+npm run api:dev             # API on http://localhost:4000 (reads apps/api/.env)
 ```
 
-The API is at http://localhost:4000 . With `SMS_PROVIDER=console` the login OTP is printed in the terminal.
+With `SMS_PROVIDER=console` the login OTP is printed in the API window.
 
 ## Run the admin panel
 
-With the API running (and `CORS_ORIGINS=http://localhost:5174` in `apps/api/.env`):
+With the API running:
 
 ```bash
 npm run admin:dev        # opens on http://localhost:5174
 ```
 
-Sign in with the `ADMIN_EMAIL` / `ADMIN_PASSWORD` you put in `apps/api/.env`. To point the panel at a different API, copy `apps/admin/.env.example` to `apps/admin/.env`.
+Sign in with the admin email and password that `setup` printed (also saved in `apps/api/.env`). To point the panel at a different API, copy `apps/admin/.env.example` to `apps/admin/.env`.
 
 Roles: **owner** can do everything; **editor** manages videos, photos and BTS; **support** manages users and subscriptions and can delete comments. Admin sessions last 30 minutes, then you sign in again.
 
