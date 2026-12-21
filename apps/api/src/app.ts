@@ -52,8 +52,14 @@ export async function buildApp(deps: Deps): Promise<{ app: FastifyInstance; serv
   const payments = new PaymentService(db, cfg, deps.razorpay);
   const admin = new AdminService(db, cfg, auth, storage);
 
-  await app.register(helmet);
-  await app.register(cors, { origin: cfg.CORS_ORIGINS ? cfg.CORS_ORIGINS.split(',').map((s) => s.trim()) : false, credentials: true });
+  // Media (images/video) is loaded by the web apps from another origin, so it must be cross-origin readable.
+  await app.register(helmet, { crossOriginResourcePolicy: { policy: 'cross-origin' } });
+  await app.register(cors, {
+    origin: cfg.CORS_ORIGINS ? cfg.CORS_ORIGINS.split(',').map((s) => s.trim()) : false,
+    methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['authorization', 'content-type', 'range'],
+    exposedHeaders: ['content-range', 'accept-ranges', 'content-length'],
+  });
   if (cfg.NODE_ENV !== 'test') await app.register(rateLimit, { max: 300, timeWindow: '1 minute' });
 
   // Keep the raw body for webhook signature checks; parse JSON ourselves.
@@ -325,6 +331,7 @@ export async function buildApp(deps: Deps): Promise<{ app: FastifyInstance; serv
       const q = z.object({ filter: z.string().optional(), page: z.coerce.number().int().min(1).default(1) }).parse(req.query);
       return admin.listContent(type, q.filter, q.page);
     });
+    app.get(`/admin/${seg}/:id`, { preHandler: anyAdmin }, async (req) => admin.getContent(type, uuid.parse((req.params as any).id)));
     app.post(`/admin/${seg}`, { preHandler: editor }, async (req) => {
       const b = contentBody(type).parse(req.body) as Record<string, unknown>;
       checkPaid(b);

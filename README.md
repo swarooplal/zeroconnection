@@ -5,7 +5,7 @@ Video streaming platform: customer apps (web + Android), an admin panel, and a N
 | Part | Folder | Status |
 |---|---|---|
 | Backend API (Node.js, TypeScript, Fastify, Postgres) | `apps/api` | Built and tested (68 automated tests) |
-| Admin web panel (React) | `apps/admin` | Not started |
+| Admin web panel (React, TypeScript, Vite) | `apps/admin` | Built and tested (56 tests + real-browser run) |
 | Customer web app (React) | `apps/web` | Not started |
 | Android app (React Native) | `apps/mobile` | Not started |
 
@@ -31,12 +31,25 @@ npm run api:dev
 
 The API is at http://localhost:4000 . With `SMS_PROVIDER=console` the login OTP is printed in the terminal.
 
+## Run the admin panel
+
+With the API running (and `CORS_ORIGINS=http://localhost:5174` in `apps/api/.env`):
+
+```bash
+npm run admin:dev        # opens on http://localhost:5174
+```
+
+Sign in with the `ADMIN_EMAIL` / `ADMIN_PASSWORD` you put in `apps/api/.env`. To point the panel at a different API, copy `apps/admin/.env.example` to `apps/admin/.env`.
+
+Roles: **owner** can do everything; **editor** manages videos, photos and BTS; **support** manages users and subscriptions and can delete comments. Admin sessions last 30 minutes, then you sign in again.
+
 ## Run the tests
 
 ```bash
 export TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432   # a Postgres user that can create databases
 npm run api:typecheck
 npm run api:test
+npm run admin:test
 ```
 
 Each test file creates its own throwaway database and deletes it afterwards.

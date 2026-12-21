@@ -191,7 +191,20 @@ export class AdminService {
     else if (filter === 'paid') where.push('is_paid');
     else if (filter && ['main', 'trending', 'latest', 'hot'].includes(filter)) where.push(`flag_${filter}`);
     const r = await this.db.query(`select * from ${TABLE[type]} ${where.length ? 'where ' + where.join(' and ') : ''} order by created_at desc limit 50 offset $1`, [(page - 1) * 50]);
-    return { items: r.rows, page };
+    return { items: r.rows.map((x) => this.withMediaUrls(x)), page };
+  }
+
+  async getContent(type: ItemType, id: string) {
+    const r = await this.db.query(`select * from ${TABLE[type]} where id = $1`, [id]);
+    if (!r.rows[0]) throw notFound('not_found');
+    return this.withMediaUrls(r.rows[0]);
+  }
+
+  /** Adds short-lived preview links so the panel can show thumbnails. Raw storage keys stay server side. */
+  private withMediaUrls(row: Record<string, any>) {
+    const { video_key, thumbnail_key, image_key, ...rest } = row;
+    const url = (k: string | null) => (k ? this.storage.signedUrl('GET', k, 3600).url : null);
+    return { ...rest, has_video: !!video_key, thumb_url: url(thumbnail_key ?? image_key ?? null), image_url: url(image_key ?? null) };
   }
 
   /** Returns a short-lived signed upload URL. The browser PUTs the file directly to it. */

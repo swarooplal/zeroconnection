@@ -321,3 +321,45 @@ describe('http hygiene', () => {
     expect(r.res.headers['x-content-type-options']).toBe('nosniff');
   });
 });
+
+describe('browser support (CORS, media, single item)', () => {
+  it('allows preflight for PATCH, PUT and DELETE from a configured origin only', async () => {
+    const app2 = await (await import('../src/app.js')).buildApp({ cfg: { ...t.cfg, CORS_ORIGINS: 'http://localhost:5174' }, db: t.db, sms: t.sms, google: t.google, razorpay: t.razorpay });
+    for (const method of ['PATCH', 'PUT', 'DELETE']) {
+      const r = await app2.app.inject({ method: 'OPTIONS', url: '/admin/videos/x', headers: { origin: 'http://localhost:5174', 'access-control-request-method': method, 'access-control-request-headers': 'authorization,content-type' } });
+      expect(r.statusCode).toBe(204);
+      expect(String(r.headers['access-control-allow-methods'])).toContain(method);
+      expect(r.headers['access-control-allow-origin']).toBe('http://localhost:5174');
+    }
+    const evil = await app2.app.inject({ method: 'OPTIONS', url: '/admin/videos/x', headers: { origin: 'http://evil.example', 'access-control-request-method': 'PATCH' } });
+    expect(evil.headers['access-control-allow-origin']).toBeUndefined();
+    await app2.app.close();
+  });
+
+  it('media responses can be embedded by another origin', async () => {
+    const id = await t.seedItem('videos');
+    const key = (await t.db.query('select video_key from videos where id = $1', [id])).rows[0].video_key as string;
+    const url = t.services.storage.signedUrl('GET', key, 60).url.replace('http://test.local', '');
+    const { mkdirSync, writeFileSync } = await import('node:fs');
+    const { dirname, join } = await import('node:path');
+    mkdirSync(dirname(join(t.services.storage.root, key)), { recursive: true });
+    writeFileSync(join(t.services.storage.root, key), 'x');
+    const r = await t.app.inject({ method: 'GET', url });
+    expect(r.headers['cross-origin-resource-policy']).toBe('cross-origin');
+  });
+
+  it('admin lists and single-item reads carry preview links but never raw storage keys', async () => {
+    const id = await t.seedItem('photos', { title: 'Preview' });
+    const one = await t.call('GET', `/admin/photos/${id}`, { token: admin });
+    expect(one.status).toBe(200);
+    expect(one.json.image_url).toContain('/media/file');
+    expect(one.json.thumb_url).toContain('/media/file');
+    expect(one.json).not.toHaveProperty('image_key');
+    const list = await t.call('GET', '/admin/photos', { token: admin });
+    expect(JSON.stringify(list.json)).not.toContain('"image_key"');
+    expect((await t.call('GET', '/admin/photos/00000000-0000-4000-8000-000000000000', { token: admin })).status).toBe(404);
+    expect((await t.call('GET', `/admin/photos/${id}`)).status).toBe(401);
+    const v = await t.seedItem('videos', { media: false, published: false });
+    expect((await t.call('GET', `/admin/videos/${v}`, { token: admin })).json.has_video).toBe(false);
+  });
+});

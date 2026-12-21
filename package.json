@@ -7,6 +7,9 @@
     "api:dev": "npm run dev -w @zc/api",
     "api:test": "npm run test -w @zc/api",
     "api:typecheck": "npm run typecheck -w @zc/api",
-    "api:migrate": "npm run migrate -w @zc/api"
+    "api:migrate": "npm run migrate -w @zc/api",
+    "admin:dev": "npm run dev -w @zc/admin",
+    "admin:test": "npm run test -w @zc/admin",
+    "admin:build": "npm run build -w @zc/admin"
   }
 }

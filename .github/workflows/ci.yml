@@ -19,3 +19,5 @@ jobs:
       - run: npm ci
       - run: npm run api:typecheck
       - run: npm run api:test
+      - run: npm run admin:test
+      - run: npm run admin:build
