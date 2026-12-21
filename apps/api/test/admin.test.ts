@@ -1,0 +1,323 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { setup, type Ctx } from './helpers.js';
+import bcrypt from 'bcryptjs';
+
+let t: Ctx;
+let admin: string;
+beforeAll(async () => {
+  t = await setup();
+  admin = await t.adminLogin();
+});
+afterAll(async () => {
+  await t.teardown();
+});
+
+describe('admin login', () => {
+  it('rejects wrong credentials with one generic message, and locks after 5 failures', async () => {
+    const nobody = await t.call('POST', '/admin/auth/login', { body: { email: 'nobody@zc.test', password: 'whatever-long-1' } });
+    const wrong = await t.call('POST', '/admin/auth/login', { body: { email: 'owner@zc.test', password: 'wrong-password-1' } });
+    expect(nobody.status).toBe(401);
+    expect(wrong.status).toBe(401);
+    expect(nobody.json.error.message).toBe(wrong.json.error.message);
+
+    const hash = await bcrypt.hash('another-long-password', 4);
+    await t.db.query(`insert into admins (email, password_hash, role) values ('lock@zc.test', $1, 'editor')`, [hash]);
+    for (let i = 0; i < 5; i++) expect((await t.call('POST', '/admin/auth/login', { body: { email: 'lock@zc.test', password: 'bad-password-xx' } })).status).toBe(401);
+    const locked = await t.call('POST', '/admin/auth/login', { body: { email: 'lock@zc.test', password: 'another-long-password' } });
+    expect(locked.status).toBe(403);
+    expect(locked.json.error.code).toBe('admin_locked');
+  });
+
+  it('protects every admin route', async () => {
+    for (const [m, u] of [['GET', '/admin/dashboard'], ['GET', '/admin/users'], ['GET', '/admin/videos'], ['POST', '/admin/videos'], ['GET', '/admin/payments'], ['PATCH', '/admin/plans/A']] as const) {
+      expect((await t.call(m, u)).status).toBe(401);
+    }
+  });
+
+  it('roles are enforced: support cannot edit content or plans, editor cannot touch plans', async () => {
+    const hash = await bcrypt.hash('role-test-password', 4);
+    await t.db.query(`insert into admins (email, password_hash, role) values ('support@zc.test', $1, 'support'), ('editor@zc.test', $1, 'editor')`, [hash]);
+    const login = async (email: string) => (await t.call('POST', '/admin/auth/login', { body: { email, password: 'role-test-password' } })).json.token as string;
+    const support = await login('support@zc.test');
+    const editor = await login('editor@zc.test');
+    const video = { title: 'T', language: 'Tamil' };
+    expect((await t.call('POST', '/admin/videos', { token: support, body: video })).status).toBe(403);
+    expect((await t.call('POST', '/admin/videos', { token: editor, body: video })).status).toBe(200);
+    expect((await t.call('PATCH', '/admin/plans/A', { token: editor, body: { pricePaise: 5000 } })).status).toBe(403);
+    expect((await t.call('GET', '/admin/dashboard', { token: support })).status).toBe(200);
+    const u = await t.newUser();
+    expect((await t.call('PATCH', `/admin/users/${u.id}`, { token: editor, body: { status: 'blocked' } })).status).toBe(403);
+    expect((await t.call('PATCH', `/admin/users/${u.id}`, { token: support, body: { name: 'X' } })).status).toBe(200);
+  });
+});
+
+describe('video management', () => {
+  it('create, upload, publish, then customers see it in the right rows', async () => {
+    const c = await t.call('POST', '/admin/videos', { token: admin, body: { title: 'Row Test', language: 'Malayalam', description: 'd', flag_trending: true, flag_hot: true, flag_main: true } });
+    expect(c.status).toBe(200);
+    const id = c.json.id;
+
+    // cannot publish without a file
+    const noFile = await t.call('POST', `/admin/videos/${id}/publish`, { token: admin, body: { published: true } });
+    expect(noFile.status).toBe(400);
+    expect(noFile.json.error.code).toBe('media_required');
+
+    // wrong file type
+    expect((await t.call('POST', `/admin/videos/${id}/upload-url`, { token: admin, body: { kind: 'video', ext: 'exe' } })).status).toBe(400);
+    expect((await t.call('POST', `/admin/videos/${id}/upload-url`, { token: admin, body: { kind: 'image', ext: 'png' } })).status).toBe(400);
+
+    // upload for real through the signed URL
+    const slot = await t.call('POST', `/admin/videos/${id}/upload-url`, { token: admin, body: { kind: 'video', ext: 'mp4' } });
+    expect(slot.status).toBe(200);
+    const put = await t.app.inject({ method: 'PUT', url: slot.json.url.replace('http://test.local', ''), headers: { 'content-type': 'video/mp4' }, payload: Buffer.from('fake-mp4-bytes') });
+    expect(put.statusCode).toBe(201);
+    const badPut = await t.app.inject({ method: 'PUT', url: slot.json.url.replace('http://test.local', '').replace(/sig=[0-9a-f]+/, 'sig=' + '1'.repeat(64)), headers: { 'content-type': 'video/mp4' }, payload: Buffer.from('x') });
+    expect(badPut.statusCode).toBe(403);
+
+    expect((await t.call('POST', `/admin/videos/${id}/publish`, { token: admin, body: { published: true } })).status).toBe(200);
+
+    const u = await t.newUser();
+    const home = await t.call('GET', '/v1/home', { token: u.token });
+    expect(home.status).toBe(200);
+    const keys = home.json.sections.map((s: any) => s.key);
+    for (const k of ['latest_watch', 'trending', 'hot', 'lang_malayalam']) expect(keys).toContain(k);
+    expect(keys).not.toContain('lang_tamil_does_not_exist');
+    const row = home.json.sections.find((s: any) => s.key === 'trending');
+    expect(row.items.some((i: any) => i.id === id)).toBe(true);
+
+    // unpublish hides it everywhere
+    await t.call('POST', `/admin/videos/${id}/publish`, { token: admin, body: { published: false } });
+    const home2 = await t.call('GET', '/v1/home', { token: u.token });
+    expect(JSON.stringify(home2.json)).not.toContain(id);
+  });
+
+  it('a paid video needs a price, and going free clears the price', async () => {
+    const bad = await t.call('POST', '/admin/videos', { token: admin, body: { title: 'P', language: 'Hindi', is_paid: true } });
+    expect(bad.status).toBe(400);
+    expect(bad.json.error.code).toBe('invalid_price');
+    const ok = await t.call('POST', '/admin/videos', { token: admin, body: { title: 'P', language: 'Hindi', is_paid: true, price_paise: 4900 } });
+    expect(ok.status).toBe(200);
+    expect((await t.call('PATCH', `/admin/videos/${ok.json.id}`, { token: admin, body: { is_paid: false } })).status).toBe(200);
+    const row = await t.db.query('select is_paid, price_paise from videos where id = $1', [ok.json.id]);
+    expect(row.rows[0]).toEqual({ is_paid: false, price_paise: null });
+    // price edit to paid without price in an update is also rejected
+    expect((await t.call('PATCH', `/admin/videos/${ok.json.id}`, { token: admin, body: { is_paid: true } })).status).toBe(400);
+  });
+
+  it('validates input: language, negative or absurd price, missing title', async () => {
+    expect((await t.call('POST', '/admin/videos', { token: admin, body: { title: 'x', language: 'French' } })).status).toBe(400);
+    expect((await t.call('POST', '/admin/videos', { token: admin, body: { title: '', language: 'Tamil' } })).status).toBe(400);
+    expect((await t.call('POST', '/admin/videos', { token: admin, body: { title: 'x', language: 'Tamil', is_paid: true, price_paise: -5 } })).status).toBe(400);
+    expect((await t.call('POST', '/admin/videos', { token: admin, body: { title: 'x', language: 'Tamil', is_paid: true, price_paise: 99999999999 } })).status).toBe(400);
+    expect((await t.call('PATCH', '/admin/videos/not-a-uuid', { token: admin, body: { title: 'x' } })).status).toBe(400);
+    expect((await t.call('PATCH', '/admin/videos/00000000-0000-4000-8000-000000000000', { token: admin, body: { title: 'x' } })).status).toBe(404);
+  });
+
+  it('deleting content also clears likes, list entries and progress', async () => {
+    const v = await t.seedItem('videos');
+    const u = await t.newUser();
+    await t.call('PUT', `/v1/video/${v}/like`, { token: u.token });
+    await t.call('PUT', `/v1/video/${v}/my-list`, { token: u.token });
+    await t.call('PUT', `/v1/video/${v}/progress`, { token: u.token, body: { positionSec: 10, durationSec: 100 } });
+    expect((await t.call('DELETE', `/admin/videos/${v}`, { token: admin })).status).toBe(200);
+    for (const tbl of ['likes', 'my_list', 'watch_progress']) {
+      expect((await t.db.query(`select count(*)::int as n from ${tbl} where item_id = $1`, [v])).rows[0].n).toBe(0);
+    }
+    expect((await t.call('GET', `/v1/videos/${v}`, { token: u.token })).status).toBe(404);
+  });
+
+  it('lists with filters', async () => {
+    await t.seedItem('videos', { paid: true, title: 'FilterPaid' });
+    await t.seedItem('videos', { published: false, title: 'FilterDraft', media: false });
+    const paid = await t.call('GET', '/admin/videos?filter=paid', { token: admin });
+    expect(paid.json.items.every((x: any) => x.is_paid)).toBe(true);
+    const drafts = await t.call('GET', '/admin/videos?filter=draft', { token: admin });
+    expect(drafts.json.items.every((x: any) => x.status === 'draft')).toBe(true);
+  });
+});
+
+describe('engagement', () => {
+  it('like and my list are idempotent and counted once per user', async () => {
+    const v = await t.seedItem('videos');
+    const a = await t.newUser();
+    const b = await t.newUser();
+    await t.call('PUT', `/v1/video/${v}/like`, { token: a.token });
+    await t.call('PUT', `/v1/video/${v}/like`, { token: a.token });
+    const r = await t.call('PUT', `/v1/video/${v}/like`, { token: b.token });
+    expect(r.json.likes).toBe(2);
+    const un = await t.call('DELETE', `/v1/video/${v}/like`, { token: a.token });
+    expect(un.json.likes).toBe(1);
+    const d = await t.call('GET', `/v1/videos/${v}`, { token: b.token });
+    expect(d.json.liked).toBe(true);
+    expect(d.json.likes).toBe(1);
+
+    await t.call('PUT', `/v1/video/${v}/my-list`, { token: a.token });
+    expect((await t.call('GET', '/v1/me/my-list', { token: a.token })).json.items.map((x: any) => x.id)).toContain(v);
+    expect((await t.call('GET', '/v1/me/likes', { token: a.token })).json.items.map((x: any) => x.id)).not.toContain(v);
+    expect((await t.call('GET', '/v1/me/likes', { token: b.token })).json.items.map((x: any) => x.id)).toContain(v);
+  });
+
+  it('continue watching shows partly watched videos only, and hides finished ones', async () => {
+    const u = await t.newUser();
+    const half = await t.seedItem('videos');
+    const done = await t.seedItem('videos');
+    await t.call('PUT', `/v1/video/${half}/progress`, { token: u.token, body: { positionSec: 50, durationSec: 100 } });
+    await t.call('PUT', `/v1/video/${done}/progress`, { token: u.token, body: { positionSec: 99, durationSec: 100 } });
+    const home = await t.call('GET', '/v1/home', { token: u.token });
+    const row = home.json.sections.find((s: any) => s.key === 'continue_watching');
+    expect(row.items.map((x: any) => x.id)).toEqual([half]);
+    expect(row.items[0].progressSec).toBe(50);
+    expect((await t.call('PUT', `/v1/video/${half}/progress`, { token: u.token, body: { positionSec: 500, durationSec: 100 } })).status).toBe(400);
+  });
+
+  it('comments: post, list, own delete, admin delete, and disabled comments', async () => {
+    const photo = await t.seedItem('photos');
+    const a = await t.newUser();
+    const b = await t.newUser();
+    const c1 = await t.call('POST', `/v1/photos/${photo}/comments`, { token: a.token, body: { body: '  nice  ' } });
+    expect(c1.status).toBe(200);
+    const c2 = await t.call('POST', `/v1/photos/${photo}/comments`, { token: b.token, body: { body: 'wow' } });
+    expect((await t.call('POST', `/v1/photos/${photo}/comments`, { token: a.token, body: { body: '   ' } })).status).toBe(400);
+    expect((await t.call('POST', `/v1/photos/${photo}/comments`, { token: a.token, body: { body: 'x'.repeat(1001) } })).status).toBe(400);
+    const list = await t.call('GET', `/v1/photos/${photo}/comments`, { token: a.token });
+    expect(list.json.items.map((x: any) => x.body).sort()).toEqual(['nice', 'wow']);
+
+    expect((await t.call('DELETE', `/v1/comments/${c2.json.id}`, { token: a.token })).status).toBe(404); // not yours
+    expect((await t.call('DELETE', `/v1/comments/${c1.json.id}`, { token: a.token })).status).toBe(200);
+    const eng = await t.call('GET', `/admin/photos/${photo}/engagement`, { token: admin });
+    expect(eng.json.comments.length).toBe(1);
+    expect((await t.call('DELETE', `/admin/comments/${c2.json.id}`, { token: admin })).status).toBe(200);
+    expect((await t.call('GET', `/v1/photos/${photo}/comments`, { token: a.token })).json.items.length).toBe(0);
+
+    await t.call('PATCH', `/admin/photos/${photo}`, { token: admin, body: { comments_enabled: false } });
+    expect((await t.call('POST', `/v1/photos/${photo}/comments`, { token: a.token, body: { body: 'again' } })).status).toBe(403);
+  });
+
+  it('photo feed tabs and likes', async () => {
+    const hot = await t.seedItem('photos', { flags: ['hot'] });
+    const plain = await t.seedItem('photos');
+    const u = await t.newUser();
+    const hotFeed = await t.call('GET', '/v1/photos?tab=hot', { token: u.token });
+    const ids = hotFeed.json.items.map((x: any) => x.id);
+    expect(ids).toContain(hot);
+    expect(ids).not.toContain(plain);
+    await t.call('PUT', `/v1/photo/${hot}/like`, { token: u.token });
+    const again = await t.call('GET', '/v1/photos?tab=hot', { token: u.token });
+    const it = again.json.items.find((x: any) => x.id === hot);
+    expect(it.liked).toBe(true);
+    expect(it.likes).toBe(1);
+    expect((await t.call('GET', '/v1/photos?tab=bogus', { token: u.token })).status).toBe(400);
+    const eng = await t.call('GET', `/admin/photos/${hot}/engagement`, { token: admin });
+    expect(eng.json.likes.length).toBe(1);
+  });
+
+  it('liking something that does not exist or is a draft is a 404', async () => {
+    const u = await t.newUser();
+    const draft = await t.seedItem('videos', { published: false });
+    expect((await t.call('PUT', `/v1/video/${draft}/like`, { token: u.token })).status).toBe(404);
+    expect((await t.call('PUT', '/v1/video/00000000-0000-4000-8000-000000000000/like', { token: u.token })).status).toBe(404);
+    expect((await t.call('PUT', '/v1/bogus/00000000-0000-4000-8000-000000000000/like', { token: u.token })).status).toBe(400);
+  });
+});
+
+describe('users, subscriptions, plans, dashboard', () => {
+  it('search, edit and grant a subscription with dates', async () => {
+    const u = await t.newUser();
+    const found = await t.call('GET', `/admin/users?search=${u.mobile.slice(-6)}`, { token: admin });
+    expect(found.json.items.map((x: any) => x.id)).toContain(u.id);
+    expect((await t.call('GET', '/admin/users?search=%25', { token: admin })).json.items.length).toBe(0); // % is literal, not a wildcard
+
+    const start = new Date(Date.now() - 86400000).toISOString();
+    const end = new Date(Date.now() + 10 * 86400000).toISOString();
+    const g = await t.call('POST', `/admin/users/${u.id}/subscriptions`, { token: admin, body: { planId: 'B', startsAt: start, endsAt: end } });
+    expect(g.status).toBe(200);
+    expect((await t.call('GET', '/v1/me', { token: u.token })).json.subscription.planId).toBe('B');
+    expect((await t.call('POST', `/admin/users/${u.id}/subscriptions`, { token: admin, body: { planId: 'B', startsAt: end, endsAt: start } })).status).toBe(400);
+
+    // admin shortens the subscription so it already ended
+    const past = new Date(Date.now() - 1000).toISOString();
+    expect((await t.call('PATCH', `/admin/subscriptions/${g.json.id}`, { token: admin, body: { startsAt: new Date(Date.now() - 5 * 86400000).toISOString(), endsAt: past } })).status).toBe(200);
+    expect((await t.call('GET', '/v1/me', { token: u.token })).json.subscription).toBeNull();
+    const detail = await t.call('GET', `/admin/users/${u.id}`, { token: admin });
+    expect(detail.json.subscriptions.length).toBe(1);
+    expect((await t.call('GET', '/admin/users/00000000-0000-4000-8000-000000000000', { token: admin })).status).toBe(404);
+  });
+
+  it('plan edits change what customers are charged, and are validated', async () => {
+    expect((await t.call('PATCH', '/admin/plans/A', { token: admin, body: { name: 'Starter', pricePaise: 12900 } })).status).toBe(200);
+    const u = await t.newUser();
+    const plans = await t.call('GET', '/v1/plans', { token: u.token });
+    expect(plans.json.items.find((p: any) => p.id === 'A')).toMatchObject({ name: 'Starter', price_paise: 12900 });
+    const o = await t.call('POST', '/v1/payments/plan-order', { token: u.token, body: { planId: 'A' } });
+    expect(o.json.amountPaise).toBe(12900);
+    expect((await t.call('PATCH', '/admin/plans/A', { token: admin, body: { pricePaise: 0 } })).status).toBe(400);
+    expect((await t.call('PATCH', '/admin/plans/Q', { token: admin, body: { pricePaise: 500 } })).status).toBe(400);
+    // deactivating a plan stops new orders
+    await t.call('PATCH', '/admin/plans/C', { token: admin, body: { active: false } });
+    expect((await t.call('POST', '/v1/payments/plan-order', { token: u.token, body: { planId: 'C' } })).status).toBe(404);
+  });
+
+  it('dashboard numbers match the payments in the database', async () => {
+    const before = (await t.call('GET', '/admin/dashboard', { token: admin })).json;
+    const u = await t.newUser();
+    const o = await t.call('POST', '/v1/payments/plan-order', { token: u.token, body: { planId: 'B' } });
+    await t.call('POST', '/v1/payments/confirm', { token: u.token, body: { orderId: o.json.orderId, paymentId: 'pay_dash_1', signature: t.razorSig(o.json.orderId, 'pay_dash_1') } });
+    const after = (await t.call('GET', '/admin/dashboard', { token: admin })).json;
+    expect(after.totalUsers).toBe(before.totalUsers + 1);
+    expect(after.newUsersThisWeek).toBe(before.newUsersThisWeek + 1);
+    expect(after.revenueWeekPaise).toBe(before.revenueWeekPaise + 19900);
+    expect(after.revenueMonthPaise).toBe(before.revenueMonthPaise + 19900);
+    expect(after.activeSubscriptions).toBe(before.activeSubscriptions + 1);
+    // signups are bucketed by Indian calendar day, as plain YYYY-MM-DD strings
+    const todayIst = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
+    expect(after.newUsersByDay.every((d: any) => /^\d{4}-\d{2}-\d{2}$/.test(d.day))).toBe(true);
+    expect(after.newUsersByDay.find((d: any) => d.day === todayIst)).toBeTruthy();
+    expect(after.recentPayments[0].amount_paise).toBe(19900);
+    expect(typeof after.revenueWeekPaise).toBe('number');
+    const pays = await t.call('GET', '/admin/payments', { token: admin });
+    expect(pays.json.items[0].amount_paise).toBe(19900);
+  });
+
+  it('every admin action leaves an audit record', async () => {
+    const n = await t.db.query('select count(*)::int as n from audit_log');
+    expect(n.rows[0].n).toBeGreaterThan(5);
+    const row = await t.db.query(`select admin_id, action from audit_log where action = 'video.create' limit 1`);
+    expect(row.rows[0].admin_id).toBeTruthy();
+  });
+});
+
+describe('customer account', () => {
+  it('profile edit validates input', async () => {
+    const u = await t.newUser();
+    expect((await t.call('PATCH', '/v1/me', { token: u.token, body: { name: 'Swaroop', language: 'Tamil' } })).status).toBe(200);
+    expect((await t.call('GET', '/v1/me', { token: u.token })).json.user.name).toBe('Swaroop');
+    expect((await t.call('PATCH', '/v1/me', { token: u.token, body: { name: '' } })).status).toBe(400);
+    expect((await t.call('PATCH', '/v1/me', { token: u.token, body: { language: 'Klingon' } })).status).toBe(400);
+  });
+
+  it('deleting the account signs out, frees the number, and allows a fresh signup', async () => {
+    const u = await t.newUser();
+    expect((await t.call('DELETE', '/v1/me', { token: u.token })).status).toBe(200);
+    expect((await t.call('GET', '/v1/me', { token: u.token })).status).toBe(401);
+    await t.db.query('delete from otp_requests where mobile = $1', [u.norm]);
+    await t.call('POST', '/v1/auth/otp/request', { body: { mobile: u.mobile } });
+    const again = await t.call('POST', '/v1/auth/otp/verify', { body: { mobile: u.mobile, code: t.sms.codes.get(u.norm), deviceId: 'device-after-delete' } });
+    expect(again.status).toBe(200);
+    expect(again.json.isNewUser).toBe(true);
+  });
+});
+
+describe('http hygiene', () => {
+  it('malformed JSON is a 400 and unknown routes a JSON 404', async () => {
+    const r = await t.app.inject({ method: 'POST', url: '/v1/auth/otp/request', headers: { 'content-type': 'application/json' }, payload: '{bad json' });
+    expect(r.statusCode).toBe(400);
+    expect((await t.call('GET', '/nope')).status).toBe(404);
+    expect((await t.call('GET', '/health')).json).toEqual({ ok: true });
+  });
+
+  it('never leaks internals in errors and sets security headers', async () => {
+    const r = await t.call('GET', '/v1/me');
+    expect(JSON.stringify(r.json)).not.toMatch(/stack|node_modules|select /i);
+    expect(r.res.headers['x-content-type-options']).toBe('nosniff');
+  });
+});

@@ -1,0 +1,12 @@
+{
+  "name": "zeroconnection",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": ["apps/*", "packages/*"],
+  "scripts": {
+    "api:dev": "npm run dev -w @zc/api",
+    "api:test": "npm run test -w @zc/api",
+    "api:typecheck": "npm run typecheck -w @zc/api",
+    "api:migrate": "npm run migrate -w @zc/api"
+  }
+}
