@@ -2,7 +2,8 @@ import { useEvent } from 'expo';
 import { Link, router, useLocalSearchParams } from 'expo-router';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { useEffect, useRef, useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Image } from 'expo-image';
+import { Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ApiError, api, errorText } from '../api';
 import { Heart } from '../components/Heart';
@@ -11,7 +12,7 @@ import { MediaCard } from '../components/Media';
 import { UnlockSheet } from '../components/Unlock';
 import { Button, ErrorBox, Loading, T } from '../components/ui';
 import { duration } from '../format';
-import { useLoad } from '../hooks';
+import { cardFor, useSWR } from '../cache';
 import { C, MARGIN, R } from '../theme';
 import type { Card, Section, VideoDetail } from '../types';
 
@@ -29,8 +30,14 @@ export default function Detail({ kind }: { kind: 'video' | 'bts' }) {
   const inset = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const base = kind === 'bts' ? '/v1/bts' : '/v1/videos';
-  const { data: v, setData, error, loading } = useLoad(() => api<VideoDetail>('GET', `${base}/${id}`), [id, kind]);
-  const more = useLoad(() => api<{ sections: Section[] }>('GET', kind === 'bts' ? '/v1/bts/home' : '/v1/home'), [kind]);
+  // Paint at once from the card the user just tapped; the full details fill in a moment later.
+  const swr = useSWR<VideoDetail>(`${base}/${id}`, 15_000);
+  const seed = cardFor(kind, id);
+  const ready = !!swr.data;
+  const v: VideoDetail | null = swr.data ?? (seed ? { ...seed, description: seed.description ?? '', category: '', views: 0, likes: 0, liked: !!seed.liked, inMyList: !!seed.inMyList, progressSec: 0, access: { allowed: !seed.locked } } : null);
+  const setData = (d: VideoDetail) => swr.setData(d);
+  const error = swr.error; const loading = swr.loading;
+  const more = useSWR<{ sections: Section[] }>(kind === 'bts' ? '/v1/bts/home' : '/v1/home', 5 * 60_000);
   const [src, setSrc] = useState<string | null>(null);
   const [playErr, setPlayErr] = useState('');
   const [sheet, setSheet] = useState(false);
@@ -40,14 +47,14 @@ export default function Detail({ kind }: { kind: 'video' | 'bts' }) {
   useEffect(() => { setSrc(null); setPlayErr(''); setSheet(false); lastSaved.current = 0; }, [id]);
 
   async function play() {
-    if (!v) return;
+    if (!v || !ready) return;
     if (v.locked) { setSheet(true); return; }
     setBusy(true); setPlayErr('');
     try { setSrc((await api<{ url: string }>('POST', `${base}/${id}/playback`)).url); }
     catch (e) { if (e instanceof ApiError && e.code === 'payment_required') setSheet(true); else setPlayErr(errorText(e)); }
     finally { setBusy(false); }
   }
-  useEffect(() => { if (v && autoPlay && !src) void play(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [v?.id]);
+  useEffect(() => { if (ready && autoPlay && !src) void play(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [ready]);
 
   const save = useRef((pos: number, dur: number, force = false) => {
     if (!isFinite(dur) || dur <= 0) return;
@@ -58,7 +65,7 @@ export default function Detail({ kind }: { kind: 'video' | 'bts' }) {
   }).current;
 
   async function toggle(what: 'like' | 'my-list') {
-    if (!v) return;
+    if (!v || !ready) return;
     const on = what === 'like' ? !v.liked : !v.inMyList;
     setData({ ...v, ...(what === 'like' ? { liked: on, likes: v.likes + (on ? 1 : -1) } : { inMyList: on }) });
     try { await api(on ? 'PUT' : 'DELETE', `/v1/${kind}/${id}/${what}`); } catch { setData(v); }
@@ -66,6 +73,7 @@ export default function Detail({ kind }: { kind: 'video' | 'bts' }) {
 
   const back = () => (router.canGoBack() ? router.back() : router.replace('/'));
   if (loading && !v) return <Loading />;
+  if (!v && !error) return <Loading />;
   if (!v) return <View style={{ padding: MARGIN, paddingTop: inset.top + 20 }}><ErrorBox text={errorText(error)} /><Button kind="soft" label="Back" onPress={back} /></View>;
   const suggestions: Card[] = [...new Map((more.data?.sections ?? []).flatMap((s) => s.items).filter((i) => i.id !== v.id).map((i) => [i.id, i])).values()].slice(0, 8);
   const ph = Math.round(width * 9 / 16);
@@ -75,7 +83,7 @@ export default function Detail({ kind }: { kind: 'video' | 'bts' }) {
         <View style={{ flex: 1 }}>
           {src ? <Player src={src} resumeAt={v.progressSec} onProgress={save} /> : (
             <Pressable accessibilityLabel={v.locked ? 'Subscribe to watch' : 'Play'} onPress={play} disabled={busy} style={StyleSheet.absoluteFill}>
-              {v.thumbnailUrl ? <Image source={{ uri: v.thumbnailUrl }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : null}
+              {v.thumbnailUrl ? <Image source={{ uri: v.thumbnailUrl, cacheKey: `t:${v.id}` }} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy="memory-disk" /> : null}
               <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,.25)', alignItems: 'center', justifyContent: 'center' }]}>
                 <View style={s.playbtn}><Icon name={v.locked ? 'lock' : 'play'} size={28} color={C.ink} /></View>
                 {v.locked ? <T size={13} color="#fff" style={{ marginTop: 10 }}>Subscribe to watch</T> : null}

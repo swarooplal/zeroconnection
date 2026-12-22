@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { FlatList, ScrollView, View, useWindowDimensions } from 'react-native';
+import { useSWR } from '../../src/cache';
+import { HRow } from '../../src/components/HRow';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api, errorText } from '../../src/api';
 import { MediaCard } from '../../src/components/Media';
@@ -14,11 +16,11 @@ export default function Bts() {
   const inset = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const [view, setView] = useState<'rows' | 'grid'>('rows');
-  const [sections, setSections] = useState<Section[] | null>(null);
+  const swr = useSWR<{ sections: Section[] }>('/v1/bts/home');
+  const sections = swr.data?.sections ?? null;
   const [tab, setTab] = useState<Tab>('latest');
   const [grid, setGrid] = useState<Card[] | null>(null);
   const [err, setErr] = useState('');
-  useEffect(() => { api<{ sections: Section[] }>('GET', '/v1/bts/home').then((r) => setSections(r.sections)).catch((e) => setErr(errorText(e))); }, []);
   useEffect(() => {
     if (view !== 'grid') return;
     setGrid(null); setErr('');
@@ -35,19 +37,21 @@ export default function Bts() {
       </View>
       {err ? <View style={{ paddingHorizontal: MARGIN }}><ErrorBox text={err} /></View> : null}
       {view === 'rows' ? (
-        <ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
-          {sections === null && !err && <Loading />}
+        <ScrollView nestedScrollEnabled contentContainerStyle={{ paddingBottom: 24 }}>
+          {sections === null && !err && !swr.error && <Loading />}
+          {swr.error && sections === null && <View style={{ paddingHorizontal: MARGIN }}><ErrorBox text={errorText(swr.error)} /></View>}
           {empty && <Empty text="Nothing here yet." />}
           {sections?.map((s) => (
             <View key={s.key} accessibilityLabel={s.title} style={{ marginBottom: 28 }}>
               <T size={20} weight="semi" style={{ paddingHorizontal: MARGIN, marginBottom: 12 }}>{s.title}</T>
-              <FlatList horizontal data={s.items} keyExtractor={(c) => c.id} showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: MARGIN, gap: s.key === 'top10' ? 6 : 12 }}
-                renderItem={({ item: c, index: i }) => s.key === 'top10' ? (
-                  <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
+              <HRow gap={s.key === 'top10' ? 6 : 12}>
+                {s.items.map((c, i) => s.key === 'top10' ? (
+                  <View key={c.id} style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
                     <RankNumber n={c.rank ?? i + 1} height={Math.round(cw * 0.5625)} />
                     <MediaCard item={c} width={cw} />
                   </View>
-                ) : <MediaCard item={c} width={cw} />} />
+                ) : <MediaCard key={c.id} item={c} width={cw} />)}
+              </HRow>
             </View>
           ))}
         </ScrollView>

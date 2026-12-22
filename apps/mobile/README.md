@@ -16,3 +16,12 @@ One React Native (Expo) app, same design and same API as the web app.
 - `npm run mobile:typecheck`, `npm run mobile:test`
 - Pointing at another server: `EXPO_PUBLIC_API_URL=https://api.example.com npx expo start`
 - Online payment (Razorpay) and Google sign-in need a native build; until then the app uses the server's test payment.
+
+## Speed
+Development mode is slow on an emulator (it checks everything and recompiles). To feel the real speed, run:
+
+    npx expo start --no-dev --minify
+
+then press `a`. For the closest thing to the store app, build a release version once (10 to 20 minutes the first time):
+
+    npx expo run:android --variant release

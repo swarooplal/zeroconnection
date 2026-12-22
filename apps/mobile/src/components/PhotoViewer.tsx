@@ -1,5 +1,6 @@
+import { Image } from 'expo-image';
 import { useEffect, useRef, useState } from 'react';
-import { FlatList, Image, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
+import { FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api, errorText } from '../api';
 import { ago, compact, rupees } from '../format';
@@ -62,9 +63,9 @@ export function PhotoViewer({ list, index, onIndex, onClose, onLike, onUnlock, o
           onMomentumScrollEnd={(e) => onIndex(Math.round(e.nativeEvent.contentOffset.x / width))}
           renderItem={({ item }) => (
             <View style={{ width, height, alignItems: 'center', justifyContent: 'center' }}>
-              {item.imageUrl ? <Image source={{ uri: item.imageUrl }} style={{ width, height: height * 0.72 }} resizeMode="contain" accessibilityLabel={item.caption} /> : (
+              {item.imageUrl ? <Image source={{ uri: item.imageUrl, cacheKey: `p:${item.id}:f` }} style={{ width, height: height * 0.72 }} contentFit="contain" accessibilityLabel={item.caption} cachePolicy="memory-disk" /> : (
                 <View style={{ width, height: height * 0.72, alignItems: 'center', justifyContent: 'center' }}>
-                  {item.previewUrl ? <Image source={{ uri: item.previewUrl }} blurRadius={Platform.OS === 'web' ? 0 : 20} style={[StyleSheet.absoluteFill, { opacity: 0.8 }]} resizeMode="cover" /> : null}
+                  {item.previewUrl ? <Image source={{ uri: item.previewUrl, cacheKey: `p:${item.id}:l` }} blurRadius={20} style={[StyleSheet.absoluteFill, { opacity: 0.8 }]} contentFit="cover" /> : null}
                   <View style={{ alignItems: 'center', gap: 10 }}>
                     <Icon name="lock" size={30} color="#fff" /><T color="#fff">Paid photo</T>
                     <Button kind="soft" label={`Unlock${item.pricePaise ? ` · ${rupees(item.pricePaise)}` : ''}`} onPress={() => onUnlock(item)} />

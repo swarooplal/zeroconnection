@@ -9,7 +9,7 @@ const tab = (title: string, icon: string) => ({
 
 export default function TabsLayout() {
   return (
-    <Tabs screenOptions={{ headerShown: false, tabBarActiveTintColor: C.ink, tabBarInactiveTintColor: C.ink3, tabBarLabelStyle: { fontFamily: F.medium, fontSize: 11 }, tabBarStyle: { borderTopColor: C.line, backgroundColor: C.bg }, sceneStyle: { backgroundColor: C.bg } }}>
+    <Tabs screenOptions={{ headerShown: false, freezeOnBlur: true, lazy: true, tabBarActiveTintColor: C.ink, tabBarInactiveTintColor: C.ink3, tabBarLabelStyle: { fontFamily: F.medium, fontSize: 11 }, tabBarStyle: { borderTopColor: C.line, backgroundColor: C.bg }, sceneStyle: { backgroundColor: C.bg } }}>
       <Tabs.Screen name="index" options={tab('Home', 'home')} />
       <Tabs.Screen name="photos" options={tab('Photos', 'image')} />
       <Tabs.Screen name="bts" options={tab('BTS', 'film')} />

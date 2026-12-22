@@ -1,7 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
-import { FlatList, Image, Pressable, ScrollView, Share, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Image } from 'expo-image';
+import { memo, useCallback, useEffect, useState } from 'react';
+import { FlatList, Pressable, ScrollView, Share, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api, errorText } from '../../src/api';
+import { useSWR } from '../../src/cache';
+import { HRow } from '../../src/components/HRow';
 import { Icon } from '../../src/components/Icon';
 import { PhotoViewer } from '../../src/components/PhotoViewer';
 import { RankNumber } from '../../src/components/RankNumber';
@@ -15,11 +18,11 @@ type Tab = 'latest' | 'trending' | 'hot';
 interface PSection { key: string; title: string; items: Photo[] }
 type Ctx = { list: Photo[]; index: number } | null;
 
-function Tile({ p, w, h, onOpen }: { p: Photo; w: number; h: number; onOpen: () => void }) {
+const Tile = memo(function Tile({ p, w, h, onOpen }: { p: Photo; w: number; h: number; onOpen: () => void }) {
   const src = p.imageUrl ?? p.previewUrl ?? null;
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={p.locked ? `${p.caption || 'Photo'} (locked)` : p.caption || 'Photo'} onPress={onOpen} style={{ width: w, height: h, borderRadius: R.lg, overflow: 'hidden', backgroundColor: '#2b2d33' }}>
-      {src ? <Image source={{ uri: src }} style={StyleSheet.absoluteFill} resizeMode="cover" blurRadius={p.locked ? 14 : 0} /> : null}
+      {src ? <Image source={{ uri: src, cacheKey: `p:${p.id}:${p.locked ? 'l' : 'f'}` }} style={StyleSheet.absoluteFill} contentFit="cover" blurRadius={p.locked ? 14 : 0} transition={120} recyclingKey={p.id} cachePolicy="memory-disk" /> : null}
       {p.locked ? (
         <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(23,26,32,.28)', alignItems: 'center', justifyContent: 'center' }]}>
           <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center', backgroundColor: 'rgba(23,26,32,.88)', borderRadius: 99, paddingHorizontal: 12, paddingVertical: 6 }}>
@@ -29,13 +32,15 @@ function Tile({ p, w, h, onOpen }: { p: Photo; w: number; h: number; onOpen: () 
       ) : null}
     </Pressable>
   );
-}
+});
 
 export default function Photos() {
   const inset = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const [view, setView] = useState<'rows' | 'grid'>('rows');
-  const [sections, setSections] = useState<PSection[] | null>(null);
+  const swr = useSWR<{ sections: PSection[] }>('/v1/photos/home');
+  const sections = swr.data?.sections ?? null;
+  const setSections = (fn: (cur: PSection[] | null) => PSection[] | null) => swr.setData((cur) => (cur ? { sections: fn(cur.sections) ?? cur.sections } : cur));
   const [tab, setTab] = useState<Tab>('latest');
   const [grid, setGrid] = useState<Photo[]>([]);
   const [page, setPage] = useState(1);
@@ -45,7 +50,6 @@ export default function Photos() {
   const [ctx, setCtx] = useState<Ctx>(null);
   const [unlock, setUnlock] = useState<Photo | null>(null);
 
-  useEffect(() => { api<{ sections: PSection[] }>('GET', '/v1/photos/home').then((r) => setSections(r.sections)).catch((e) => setErr(errorText(e))); }, []);
   const loadGrid = useCallback(async (t: Tab, p: number) => {
     setGridLoading(true); setErr('');
     try {
@@ -80,19 +84,21 @@ export default function Photos() {
       </View>
       {err ? <View style={{ paddingHorizontal: MARGIN }}><ErrorBox text={err} /></View> : null}
       {view === 'rows' ? (
-        <ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
-          {sections === null && !err && <Loading />}
+        <ScrollView nestedScrollEnabled contentContainerStyle={{ paddingBottom: 24 }}>
+          {sections === null && !err && !swr.error && <Loading />}
+          {swr.error && sections === null && <View style={{ paddingHorizontal: MARGIN }}><ErrorBox text={errorText(swr.error)} /></View>}
           {empty && <Empty text="No photos here yet." />}
           {sections?.map((s) => (
             <View key={s.key} accessibilityLabel={s.title} style={{ marginBottom: 28 }}>
               <T size={20} weight="semi" style={{ paddingHorizontal: MARGIN, marginBottom: 12 }}>{s.title}</T>
-              <FlatList horizontal data={s.items} keyExtractor={(p) => p.id} showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: MARGIN, gap: s.key === 'top10' ? 4 : 10 }}
-                renderItem={({ item: p, index: i }) => s.key === 'top10' ? (
-                  <View style={{ flexDirection: 'row', alignItems: 'flex-end' }}>
+              <HRow gap={s.key === 'top10' ? 4 : 10}>
+                {s.items.map((p, i) => s.key === 'top10' ? (
+                  <View key={p.id} style={{ flexDirection: 'row', alignItems: 'flex-end' }}>
                     <RankNumber n={p.rank ?? i + 1} height={th * 0.8} />
                     <View style={{ marginLeft: -tw * 0.12 }}><Tile p={p} w={tw} h={th} onOpen={() => openFrom(s.items)(i)} /></View>
                   </View>
-                ) : <Tile p={p} w={tw} h={th} onOpen={() => openFrom(s.items)(i)} />} />
+                ) : <Tile key={p.id} p={p} w={tw} h={th} onOpen={() => openFrom(s.items)(i)} />)}
+              </HRow>
             </View>
           ))}
         </ScrollView>
