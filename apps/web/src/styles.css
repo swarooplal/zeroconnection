@@ -241,3 +241,8 @@ h2 { font-size: 18px; line-height: 26px; font-weight: 500; margin: 0; }
 .only-mobile-chev { display: inline-flex; } .only-menu-mobile { display: block; } .account.menu .content { display: block; }
 @media (min-width: 900px) { .only-mobile-chev, .only-menu-mobile { display: none; } .account.menu .content { display: block; } }
 @media (max-width: 899px) { .account.menu .content { display: none; } .account.sub .only-menu-mobile { display: none; } }
+/* ranked row of landscape cards (BTS): the big number is sized from the card width */
+.rankrow.land { --pw: calc(var(--card-w) * .5); }
+.rankrow.land .rankitem { align-items: flex-start; padding-top: 0; }
+.rankrow.land .rankitem .card { flex: 0 0 var(--card-w); position: relative; z-index: 1; }
+.rankrow.land .rankitem .num { align-self: flex-start; line-height: .8; margin: calc(var(--card-w) * .03) calc(var(--card-w) * .02) 0 calc(var(--card-w) * .02); }

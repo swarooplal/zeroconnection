@@ -1,7 +1,7 @@
 export interface Card {
   id: string; type: 'video' | 'bts'; title: string; thumbnailUrl: string | null; durationSec: number;
   isPaid: boolean; pricePaise: number | null; locked: boolean; language: string | null; progressSec?: number;
-  description?: string; previewUrl?: string | null; liked?: boolean; inMyList?: boolean;
+  description?: string; previewUrl?: string | null; liked?: boolean; inMyList?: boolean; rank?: number | null;
 }
 export interface Section { key: string; title: string; items: Card[] }
 export interface VideoDetail extends Card {

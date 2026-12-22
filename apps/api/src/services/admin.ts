@@ -17,7 +17,7 @@ export type ContentInput = Record<string, unknown>;
 const COLUMNS: Record<ItemType, string[]> = {
   video: ['title', 'description', 'language', 'category', 'duration_sec', 'is_paid', 'price_paise', 'flag_main', 'flag_trending', 'flag_latest', 'flag_hot'],
   photo: ['caption', 'description', 'posted_as', 'is_paid', 'price_paise', 'flag_trending', 'flag_hot', 'flag_latest', 'comments_enabled', 'top_rank'],
-  bts: ['title', 'description', 'duration_sec', 'is_paid', 'price_paise', 'flag_trending', 'flag_latest', 'flag_hot'],
+  bts: ['title', 'description', 'duration_sec', 'is_paid', 'price_paise', 'flag_trending', 'flag_latest', 'flag_hot', 'top_rank'],
 };
 const MEDIA_FIELDS: Record<ItemType, { video?: string; thumb?: string; image?: string; preview?: string }> = {
   video: { video: 'video_key', thumb: 'thumbnail_key' },
@@ -178,7 +178,7 @@ export class AdminService {
   async createContent(adminId: string, type: ItemType, input: ContentInput) {
     const cols = COLUMNS[type].filter((c) => input[c] !== undefined);
     const vals = cols.map((c) => input[c]);
-    if (type === 'photo' && typeof input.top_rank === 'number') await this.db.query('update photos set top_rank = null where top_rank = $1', [input.top_rank]);
+    if ((type === 'photo' || type === 'bts') && typeof input.top_rank === 'number') await this.db.query(`update ${TABLE[type]} set top_rank = null where top_rank = $1`, [input.top_rank]);
     const r = await this.db.query(
       `insert into ${TABLE[type]} (${cols.join(', ')}) values (${cols.map((_, i) => `$${i + 1}`).join(', ')}) returning id`,
       vals,
@@ -193,7 +193,7 @@ export class AdminService {
     if (!cols.length) throw badRequest('nothing_to_update');
     const sets = cols.map((c, i) => `${c} = $${i + 2}`).join(', ');
     // A rank belongs to one photo: giving it to this one takes it from the previous holder.
-    if (type === 'photo' && typeof input.top_rank === 'number') await this.db.query('update photos set top_rank = null where top_rank = $1 and id <> $2', [input.top_rank, id]);
+    if ((type === 'photo' || type === 'bts') && typeof input.top_rank === 'number') await this.db.query(`update ${TABLE[type]} set top_rank = null where top_rank = $1 and id <> $2`, [input.top_rank, id]);
     try {
       const r = await this.db.query(`update ${TABLE[type]} set ${sets} where id = $1 returning id`, [id, ...cols.map((c) => input[c])]);
       if (!r.rows[0]) throw notFound('not_found');

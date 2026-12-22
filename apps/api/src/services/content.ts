@@ -41,6 +41,7 @@ export class ContentService {
       pricePaise: r.price_paise as number | null,
       locked,
       language: (r.language as string | undefined) ?? null,
+      rank: (r.top_rank as number | null | undefined) ?? null,
       description: ((r.description as string | undefined) ?? '').slice(0, 220),
       // Same entitlement as playback: a locked item never gets a media URL. No view is counted for previews.
       previewUrl: !locked && r.video_key ? this.storage.signedUrl('GET', r.video_key, 3600).url : null,
@@ -185,6 +186,26 @@ export class ContentService {
     const v = await this.viewer(userId);
     const r = await this.db.query(`select * from bts where status = 'published' ${tab === 'latest' ? '' : `and ${FLAG_COL[tab]}`} order by published_at desc limit 40`);
     return { items: r.rows.map((x) => this.card(v, 'bts', x)) };
+  }
+
+  /** BTS landing: a ranked Top 10 row, then Hot, Trending and Latest rows. */
+  async btsHome(userId: string) {
+    const v = await this.viewer(userId);
+    const q = (where: string, order: string, limit: number) => this.db.query(`select * from bts where status = 'published' ${where} order by ${order} limit ${limit}`);
+    const [top, hot, trending, latest] = await Promise.all([
+      q('and top_rank is not null', 'top_rank asc', 10),
+      q('and flag_hot', 'published_at desc', ROW_LIMIT),
+      q('and flag_trending', 'published_at desc', ROW_LIMIT),
+      q('', 'published_at desc', ROW_LIMIT),
+    ]);
+    const mk = (r: { rows: any[] }) => r.rows.map((x) => this.card(v, 'bts', x));
+    const sections = [
+      { key: 'top10', title: 'Top 10 behind the scenes', items: mk(top) },
+      { key: 'hot', title: 'Hot', items: mk(hot) },
+      { key: 'trending', title: 'Trending', items: mk(trending) },
+      { key: 'latest', title: 'Latest', items: mk(latest) },
+    ];
+    return { sections: sections.filter((s) => s.items.length > 0) };
   }
 
   private async existsPublished(type: ItemType, id: string) {

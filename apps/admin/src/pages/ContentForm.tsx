@@ -127,6 +127,7 @@ export default function ContentForm({ type }: { type: ContentType }) {
       const body: Record<string, unknown> = { description: f.description, is_paid: f.is_paid, price_paise: f.is_paid ? rupeesToPaise(f.price) : null, flag_trending: f.flag_trending, flag_latest: f.flag_latest, flag_hot: f.flag_hot };
       if (type === 'photo') Object.assign(body, { caption: f.title.trim(), posted_as: f.posted_as, comments_enabled: f.comments_enabled, top_rank: f.top_rank ? Number(f.top_rank) : null });
       else Object.assign(body, { title: f.title.trim() });
+      if (type === 'bts') body.top_rank = f.top_rank ? Number(f.top_rank) : null;
       if (type === 'video') Object.assign(body, { language: f.language, category: f.category, flag_main: f.flag_main });
       if (dur !== null && type !== 'photo') body.duration_sec = dur;
 
@@ -220,13 +221,13 @@ export default function ContentForm({ type }: { type: ContentType }) {
             <Toggle label="Latest" checked={f.flag_latest} onChange={(v) => set('flag_latest', v)} />
             <Toggle label="Hot" checked={f.flag_hot} onChange={(v) => set('flag_hot', v)} />
             {type === 'photo' && <Toggle label="Allow comments" checked={f.comments_enabled} onChange={(v) => set('comments_enabled', v)} />}
-            {type === 'photo' && (
+            {type !== 'video' && (
               <Field label="Top 10 position">
                 <select value={f.top_rank} onChange={(e) => set('top_rank', e.target.value)} aria-label="Top 10 position">
                   <option value="">Not in Top 10</option>
                   {Array.from({ length: 10 }, (_, i) => <option key={i + 1} value={String(i + 1)}>{`#${i + 1}`}</option>)}
                 </select>
-                <span className="small muted">Shown in the ranked Top 10 row with a big number. Using a number that is taken moves it from the other photo.</span>
+                <span className="small muted">Shown in the ranked Top 10 row with a big number. Using a number that is taken moves it from the other item.</span>
               </Field>
             )}
           </div>

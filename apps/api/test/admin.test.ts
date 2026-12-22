@@ -471,3 +471,23 @@ describe('photos: top 10 rank and locked preview', () => {
     expect((await t.call('POST', `/admin/videos/${v}/upload-url`, { token: admin, body: { kind: 'preview', ext: 'jpg' } })).status).toBe(400);
   });
 });
+
+describe('bts: top 10 rank and home rows', () => {
+  it('ranks BTS items, moves a rank, and lists Top 10 first with ranks', async () => {
+    const a = await t.seedItem('bts', { title: 'Bts A' });
+    const b = await t.seedItem('bts', { title: 'Bts B' });
+    expect((await t.call('PATCH', `/admin/bts/${a}`, { token: admin, body: { top_rank: 1 } })).status).toBe(200);
+    expect((await t.call('PATCH', `/admin/bts/${b}`, { token: admin, body: { top_rank: 1 } })).status).toBe(200);
+    expect((await t.db.query('select top_rank from bts where id = $1', [a])).rows[0].top_rank).toBeNull();
+    expect((await t.call('PATCH', `/admin/bts/${a}`, { token: admin, body: { top_rank: 2 } })).status).toBe(200);
+    expect((await t.call('PATCH', `/admin/bts/${a}`, { token: admin, body: { top_rank: 11 } })).status).toBe(400);
+    const u = await t.newUser();
+    const home = await t.call('GET', '/v1/bts/home', { token: u.token });
+    expect(home.status).toBe(200);
+    const top = home.json.sections.find((s: any) => s.key === 'top10');
+    expect(top.items.map((i: any) => i.rank)).toEqual([1, 2]);
+    expect(home.json.sections.map((s: any) => s.key)[0]).toBe('top10');
+    expect(home.json.sections.some((s: any) => s.key === 'latest')).toBe(true);
+    expect((await t.call('GET', '/v1/bts/home')).status).toBe(401);
+  });
+});

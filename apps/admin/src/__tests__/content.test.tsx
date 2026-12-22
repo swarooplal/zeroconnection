@@ -139,6 +139,22 @@ describe('upload form', () => {
     expect(calls.find((c) => c.path === '/admin/photos')!.body).toMatchObject({ caption: 'Hello', top_rank: 3 });
   });
 
+  it('BTS form has a Top 10 position and sends it; videos do not have one', async () => {
+    const calls = mockApi({
+      'POST /admin/bts': { body: { id: 'b-1' } },
+      'POST /admin/bts/b-1/upload-url': { body: { url: 'http://api/media/upload?x' } },
+      'POST /admin/bts/b-1/publish': { body: { ok: true } },
+    });
+    renderForm('bts', '/bts/new');
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText('Title'), 'Making of');
+    await user.selectOptions(screen.getByLabelText('Top 10 position'), '4');
+    await user.upload(screen.getByLabelText('Main file'), new File(['v'], 'v.mp4', { type: 'video/mp4' }));
+    await user.click(screen.getByRole('button', { name: 'Publish' }));
+    expect(await screen.findByText('LIST PAGE')).toBeInTheDocument();
+    expect(calls.find((c) => c.path === '/admin/bts')!.body).toMatchObject({ title: 'Making of', top_rank: 4 });
+  });
+
   it('rejects an oversized image before uploading', async () => {
     mockApi({});
     renderForm('photo', '/photos/new');
