@@ -8,7 +8,8 @@ interface P { id: string; amount_paise: number; method: string | null; status: s
 
 export default function Payments() {
   const [page, setPage] = useState(1);
-  const { data, error, loading } = useLoad(() => api<{ items: P[] }>('GET', `/admin/payments?page=${page}`), [page]);
+  const [limit, setLimit] = useState(25);
+  const { data, error, loading } = useLoad(() => api<{ items: P[]; total: number }>('GET', `/admin/payments?page=${page}&limit=${limit}`), [page, limit]);
   return (
     <>
       <div className="head"><h1>Payments</h1></div>
@@ -25,7 +26,7 @@ export default function Payments() {
           </table>
         )}
       </div>
-      <Pager page={page} count={data?.items.length ?? 0} onPage={setPage} />
+      <Pager page={page} total={data?.total ?? 0} limit={limit} onPage={setPage} onLimit={(n) => { setLimit(n); setPage(1); }} />
     </>
   );
 }

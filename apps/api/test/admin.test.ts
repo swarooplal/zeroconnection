@@ -398,3 +398,23 @@ describe('browser support (CORS, media, single item)', () => {
     expect((await t.call('GET', `/admin/videos/${v}`, { token: admin })).json.has_video).toBe(false);
   });
 });
+
+describe('pagination', () => {
+  it('returns total and respects page and limit for videos, users and payments', async () => {
+    for (let i = 0; i < 7; i++) await t.seedItem('videos');
+    for (let i = 0; i < 3; i++) await t.newUser();
+    const all = await t.call('GET', '/admin/videos?limit=5&page=1', { token: admin });
+    const rest = await t.call('GET', '/admin/videos?limit=5&page=2', { token: admin });
+    expect(all.json.items).toHaveLength(5);
+    expect(all.json.total).toBeGreaterThanOrEqual(7);
+    expect(all.json.limit).toBe(5);
+    expect(rest.json.items.length).toBe(Math.min(5, all.json.total - 5));
+    expect(rest.json.items[0].id).not.toBe(all.json.items[0].id);
+    const users = await t.call('GET', '/admin/users?limit=5', { token: admin });
+    expect(users.json.total).toBeGreaterThanOrEqual(3);
+    expect(users.json.items.length).toBeLessThanOrEqual(5);
+    const pay = await t.call('GET', '/admin/payments?limit=5', { token: admin });
+    expect(typeof pay.json.total).toBe('number');
+    expect((await t.call('GET', '/admin/videos?limit=1000', { token: admin })).status).toBe(400);
+  });
+});

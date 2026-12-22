@@ -64,9 +64,10 @@ export default function Users() {
   const [adding, setAdding] = useState(false);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(25);
   const [filter, setFilter] = useState<Filter>('all');
   const q = useDebounced(search.trim());
-  const { data, error, loading, reload } = useLoad(() => api<{ items: U[] }>('GET', `/admin/users?search=${encodeURIComponent(q)}&page=${page}&filter=${filter}`), [q, page, filter]);
+  const { data, error, loading, reload } = useLoad(() => api<{ items: U[]; total: number }>('GET', `/admin/users?search=${encodeURIComponent(q)}&page=${page}&filter=${filter}`), [q, page, filter, limit]);
   return (
     <>
       <div className="head">
@@ -101,7 +102,7 @@ export default function Users() {
           </table>
         )}
       </div>
-      <Pager page={page} count={data?.items.length ?? 0} onPage={setPage} />
+      <Pager page={page} total={data?.total ?? 0} limit={limit} onPage={setPage} onLimit={(n) => { setLimit(n); setPage(1); }} />
       {adding && <AddUser onClose={() => setAdding(false)} onDone={() => { setAdding(false); reload(); }} />}
     </>
   );

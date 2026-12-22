@@ -19,7 +19,8 @@ export default function ContentList({ type }: { type: ContentType }) {
   const { can } = useAuth();
   const [filter, setFilter] = useState('all');
   const [page, setPage] = useState(1);
-  const { data, error, loading, reload } = useLoad(() => api<{ items: ContentRow[] }>('GET', `/admin/${seg}?filter=${filter}&page=${page}`), [seg, filter, page]);
+  const [limit, setLimit] = useState(25);
+  const { data, error, loading, reload } = useLoad(() => api<{ items: ContentRow[]; total: number }>('GET', `/admin/${seg}?filter=${filter}&page=${page}&limit=${limit}`), [seg, filter, page, limit]);
   const [err, setErr] = useState<unknown>(null);
   const [del, setDel] = useState<ContentRow | null>(null);
   const [busy, setBusy] = useState(false);
@@ -62,7 +63,7 @@ export default function ContentList({ type }: { type: ContentType }) {
           </table>
         )}
       </div>
-      <Pager page={page} count={data?.items.length ?? 0} onPage={setPage} />
+      <Pager page={page} total={data?.total ?? 0} limit={limit} onPage={setPage} onLimit={(n) => { setLimit(n); setPage(1); }} />
       {del && <Confirm title={`Delete "${nameOf(del)}"?`} body="This removes it for all customers, along with their likes, list entries and progress. It cannot be undone." busy={busy} onCancel={() => setDel(null)} onConfirm={() => act(() => api('DELETE', `/admin/${seg}/${del.id}`))} />}
     </>
   );

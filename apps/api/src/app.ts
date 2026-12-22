@@ -304,8 +304,8 @@ export async function buildApp(deps: Deps): Promise<{ app: FastifyInstance; serv
 
   app.get('/admin/dashboard', { preHandler: anyAdmin }, async () => admin.dashboard());
   app.get('/admin/users', { preHandler: anyAdmin }, async (req) => {
-    const q = z.object({ search: z.string().max(100).default(''), page: z.coerce.number().int().min(1).default(1), filter: z.enum(['all', 'active', 'expired', 'blocked']).default('all') }).parse(req.query);
-    return admin.listUsers(q.search, q.page, q.filter);
+    const q = z.object({ search: z.string().max(100).default(''), page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(5).max(100).default(25), filter: z.enum(['all', 'active', 'expired', 'blocked']).default('all') }).parse(req.query);
+    return admin.listUsers(q.search, q.page, q.filter, q.limit);
   });
   app.post('/admin/users', { preHandler: adminAuth('owner', 'support') }, async (req) => {
     const b = z.object({
@@ -347,8 +347,8 @@ export async function buildApp(deps: Deps): Promise<{ app: FastifyInstance; serv
   };
   for (const [seg, type] of [['videos', 'video'], ['photos', 'photo'], ['bts', 'bts']] as const) {
     app.get(`/admin/${seg}`, { preHandler: anyAdmin }, async (req) => {
-      const q = z.object({ filter: z.string().optional(), page: z.coerce.number().int().min(1).default(1) }).parse(req.query);
-      return admin.listContent(type, q.filter, q.page);
+      const q = z.object({ filter: z.string().optional(), page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(5).max(100).default(25) }).parse(req.query);
+      return admin.listContent(type, q.filter, q.page, q.limit);
     });
     app.get(`/admin/${seg}/:id`, { preHandler: anyAdmin }, async (req) => admin.getContent(type, uuid.parse((req.params as any).id)));
     app.post(`/admin/${seg}`, { preHandler: editor }, async (req) => {
@@ -388,8 +388,8 @@ export async function buildApp(deps: Deps): Promise<{ app: FastifyInstance; serv
     return { ok: true };
   });
   app.get('/admin/payments', { preHandler: anyAdmin }, async (req) => {
-    const q = z.object({ page: z.coerce.number().int().min(1).default(1) }).parse(req.query);
-    return admin.listPayments(q.page);
+    const q = z.object({ page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(5).max(100).default(25) }).parse(req.query);
+    return admin.listPayments(q.page, q.limit);
   });
 
   return { app, services: { auth, admin, payments, content, storage } };

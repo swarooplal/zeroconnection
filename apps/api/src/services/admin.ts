@@ -90,7 +90,7 @@ export class AdminService {
     };
   }
 
-  async listUsers(search: string, page: number, filter: 'all' | 'active' | 'expired' | 'blocked' = 'all') {
+  async listUsers(search: string, page: number, filter: 'all' | 'active' | 'expired' | 'blocked' = 'all', limit = 25) {
     const like = `%${search.replace(/[%_\\]/g, '\\$&')}%`;
     const hasActive = `exists (select 1 from subscriptions s where s.user_id = u.id and s.status = 'active' and s.ends_at > now())`;
     const hadAny = `exists (select 1 from subscriptions s where s.user_id = u.id)`;
@@ -100,10 +100,14 @@ export class AdminService {
          (select p.name || '|' || s.ends_at::text || '|' || s.starts_at::text from subscriptions s join plans p on p.id = s.plan_id where s.user_id = u.id and s.status = 'active' and s.ends_at > now() order by s.ends_at desc limit 1) as sub,
          (select p.name || '|' || s.ends_at::text || '|' || s.starts_at::text from subscriptions s join plans p on p.id = s.plan_id where s.user_id = u.id order by s.ends_at desc limit 1) as last_sub
        from users u where u.status <> 'deleted' and (${where}) and ($1 = '%%' or u.mobile ilike $1 or u.email ilike $1 or u.name ilike $1)
-       order by u.created_at desc limit 50 offset $2`,
-      [like, (page - 1) * 50],
+       order by u.created_at desc limit $2 offset $3`,
+      [like, limit, (page - 1) * limit],
     );
-    return { items: r.rows, page };
+    const t = await this.db.query(
+      `select count(*)::int as n from users u where u.status <> 'deleted' and (${where}) and ($1 = '%%' or u.mobile ilike $1 or u.email ilike $1 or u.name ilike $1)`,
+      [like],
+    );
+    return { items: r.rows, page, limit, total: t.rows[0].n as number };
   }
 
   async getUser(id: string) {
@@ -219,13 +223,17 @@ export class AdminService {
     await this.audit(adminId, `${type}.delete`, type, id);
   }
 
-  async listContent(type: ItemType, filter: string | undefined, page: number) {
+  async listContent(type: ItemType, filter: string | undefined, page: number, limit = 25) {
     const where: string[] = [];
     if (filter === 'draft') where.push(`status = 'draft'`);
     else if (filter === 'paid') where.push('is_paid');
     else if (filter && ['main', 'trending', 'latest', 'hot'].includes(filter)) where.push(`flag_${filter}`);
-    const r = await this.db.query(`select * from ${TABLE[type]} ${where.length ? 'where ' + where.join(' and ') : ''} order by created_at desc limit 50 offset $1`, [(page - 1) * 50]);
-    return { items: r.rows.map((x) => this.withMediaUrls(x)), page };
+    const w = where.length ? 'where ' + where.join(' and ') : '';
+    const [r, t] = await Promise.all([
+      this.db.query(`select * from ${TABLE[type]} ${w} order by created_at desc limit $1 offset $2`, [limit, (page - 1) * limit]),
+      this.db.query(`select count(*)::int as n from ${TABLE[type]} ${w}`),
+    ]);
+    return { items: r.rows.map((x) => this.withMediaUrls(x)), page, limit, total: t.rows[0].n as number };
   }
 
   async getContent(type: ItemType, id: string) {
@@ -280,12 +288,13 @@ export class AdminService {
     await this.audit(adminId, 'plan.update', 'plan', id, patch);
   }
 
-  async listPayments(page: number) {
+  async listPayments(page: number, limit = 25) {
     const r = await this.db.query(
       `select p.id, p.amount_paise, p.method, p.status, p.purpose, p.plan_id, p.item_type, p.created_at, p.paid_at, u.mobile, u.email
-       from payments p join users u on u.id = p.user_id order by p.created_at desc limit 50 offset $1`,
-      [(page - 1) * 50],
+       from payments p join users u on u.id = p.user_id order by p.created_at desc limit $1 offset $2`,
+      [limit, (page - 1) * limit],
     );
-    return { items: r.rows, page };
+    const t = await this.db.query('select count(*)::int as n from payments');
+    return { items: r.rows, page, limit, total: t.rows[0].n as number };
   }
 }
