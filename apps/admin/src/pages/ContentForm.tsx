@@ -33,6 +33,18 @@ export function readDuration(file: File, timeoutMs = 5000): Promise<number> {
   });
 }
 
+/** Shows a picture of a chosen file (before upload) so the admin can verify it. */
+function useObjectUrl(file: File | null): string | null {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!file || typeof URL.createObjectURL !== 'function') { setUrl(null); return; }
+    const u = URL.createObjectURL(file);
+    setUrl(u);
+    return () => URL.revokeObjectURL?.(u);
+  }, [file]);
+  return url;
+}
+
 interface Form {
   title: string; description: string; language: string; category: string; posted_as: string;
   is_paid: boolean; price: string; flag_main: boolean; flag_trending: boolean; flag_latest: boolean; flag_hot: boolean; comments_enabled: boolean;
@@ -56,6 +68,8 @@ export default function ContentForm({ type }: { type: ContentType }) {
   const [f, setF] = useState<Form>(EMPTY);
   const [file, setFile] = useState<File | null>(null);
   const [thumb, setThumb] = useState<File | null>(null);
+  const thumbPreview = useObjectUrl(thumb);
+  const filePreview = useObjectUrl(file);
   const [dur, setDur] = useState<number | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [err, setErr] = useState<unknown>(null);
@@ -153,7 +167,12 @@ export default function ContentForm({ type }: { type: ContentType }) {
               <input type="file" accept={type === 'photo' ? 'image/jpeg,image/png,image/webp' : 'video/mp4'} aria-label="Main file" onChange={(e) => type === 'photo' ? onImage(e.target.files?.[0] ?? null, setFile) : onVideo(e.target.files?.[0] ?? null)} />
               {errors.file && <span className="small" style={{ color: 'var(--bad)' }}>{errors.file}</span>}
             </Field>
+            {file && type === 'photo' && filePreview && <img src={filePreview} alt="New photo preview" style={{ maxWidth: '100%', maxHeight: 220, borderRadius: 6, marginBottom: 12 }} />}
+            {file && type !== 'photo' && filePreview && <video src={filePreview} controls muted preload="metadata" style={{ width: '100%', maxHeight: 220, borderRadius: 6, background: '#000', marginBottom: 8 }} />}
             {file && type !== 'photo' && <p className="muted small">{file.name} · {(file.size / 1048576).toFixed(1)} MB{dur ? ` · ${Math.floor(dur / 60)}m ${dur % 60}s` : ''}</p>}
+            {type !== 'photo' && !thumb && !isNew && row?.thumb_url && <div style={{ marginBottom: 8 }}><div className="small muted">Current thumbnail</div><img src={row.thumb_url} alt="Current thumbnail" style={{ width: 160, aspectRatio: '16 / 9', objectFit: 'cover', borderRadius: 6, background: 'var(--raised)' }} /></div>}
+            {type !== 'photo' && !thumb && !isNew && !row?.thumb_url && <p className="small muted">No thumbnail yet. Choose one below.</p>}
+            {type !== 'photo' && thumbPreview && <div style={{ marginBottom: 8 }}><div className="small muted">New thumbnail (not saved yet)</div><img src={thumbPreview} alt="New thumbnail preview" style={{ width: 160, aspectRatio: '16 / 9', objectFit: 'cover', borderRadius: 6, background: 'var(--raised)' }} /></div>}
             {type !== 'photo' && <Field label="Thumbnail (JPG, PNG or WebP)"><input type="file" accept="image/jpeg,image/png,image/webp" aria-label="Thumbnail" onChange={(e) => onImage(e.target.files?.[0] ?? null, setThumb)} /></Field>}
             {busy && <div aria-live="polite"><div className="small">{stage}</div><div className="progress"><div style={{ width: `${pct}%` }} /></div></div>}
           </div>
