@@ -88,4 +88,5 @@ export interface ContentRow {
   thumb_url: string | null;
   image_url: string | null;
   created_at: string;
+  top_rank?: number | null; has_preview?: boolean;
 }

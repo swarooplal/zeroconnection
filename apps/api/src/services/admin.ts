@@ -16,13 +16,13 @@ export type ContentInput = Record<string, unknown>;
 
 const COLUMNS: Record<ItemType, string[]> = {
   video: ['title', 'description', 'language', 'category', 'duration_sec', 'is_paid', 'price_paise', 'flag_main', 'flag_trending', 'flag_latest', 'flag_hot'],
-  photo: ['caption', 'description', 'posted_as', 'is_paid', 'price_paise', 'flag_trending', 'flag_hot', 'flag_latest', 'comments_enabled'],
+  photo: ['caption', 'description', 'posted_as', 'is_paid', 'price_paise', 'flag_trending', 'flag_hot', 'flag_latest', 'comments_enabled', 'top_rank'],
   bts: ['title', 'description', 'duration_sec', 'is_paid', 'price_paise', 'flag_trending', 'flag_latest', 'flag_hot'],
 };
-const MEDIA_FIELDS: Record<ItemType, { video?: string; thumb?: string; image?: string }> = {
+const MEDIA_FIELDS: Record<ItemType, { video?: string; thumb?: string; image?: string; preview?: string }> = {
   video: { video: 'video_key', thumb: 'thumbnail_key' },
   bts: { video: 'video_key', thumb: 'thumbnail_key' },
-  photo: { image: 'image_key' },
+  photo: { image: 'image_key', preview: 'preview_key' },
 };
 
 export class AdminService {
@@ -178,6 +178,7 @@ export class AdminService {
   async createContent(adminId: string, type: ItemType, input: ContentInput) {
     const cols = COLUMNS[type].filter((c) => input[c] !== undefined);
     const vals = cols.map((c) => input[c]);
+    if (type === 'photo' && typeof input.top_rank === 'number') await this.db.query('update photos set top_rank = null where top_rank = $1', [input.top_rank]);
     const r = await this.db.query(
       `insert into ${TABLE[type]} (${cols.join(', ')}) values (${cols.map((_, i) => `$${i + 1}`).join(', ')}) returning id`,
       vals,
@@ -191,6 +192,8 @@ export class AdminService {
     const cols = COLUMNS[type].filter((c) => input[c] !== undefined);
     if (!cols.length) throw badRequest('nothing_to_update');
     const sets = cols.map((c, i) => `${c} = $${i + 2}`).join(', ');
+    // A rank belongs to one photo: giving it to this one takes it from the previous holder.
+    if (type === 'photo' && typeof input.top_rank === 'number') await this.db.query('update photos set top_rank = null where top_rank = $1 and id <> $2', [input.top_rank, id]);
     try {
       const r = await this.db.query(`update ${TABLE[type]} set ${sets} where id = $1 returning id`, [id, ...cols.map((c) => input[c])]);
       if (!r.rows[0]) throw notFound('not_found');
@@ -244,15 +247,15 @@ export class AdminService {
 
   /** Adds short-lived preview links so the panel can show thumbnails. Raw storage keys stay server side. */
   private withMediaUrls(row: Record<string, any>) {
-    const { video_key, thumbnail_key, image_key, ...rest } = row;
+    const { video_key, thumbnail_key, image_key, preview_key, ...rest } = row;
     const url = (k: string | null) => (k ? this.storage.signedUrl('GET', k, 3600).url : null);
-    return { ...rest, has_video: !!video_key, thumb_url: url(thumbnail_key ?? image_key ?? null), image_url: url(image_key ?? null) };
+    return { ...rest, has_video: !!video_key, has_preview: !!preview_key, thumb_url: url(thumbnail_key ?? image_key ?? null), image_url: url(image_key ?? null) };
   }
 
   /** Returns a short-lived signed upload URL. The browser PUTs the file directly to it. */
-  async uploadSlot(adminId: string, type: ItemType, id: string, kind: 'video' | 'thumb' | 'image', ext: string) {
+  async uploadSlot(adminId: string, type: ItemType, id: string, kind: 'video' | 'thumb' | 'image' | 'preview', ext: string) {
     const f = MEDIA_FIELDS[type];
-    const col = kind === 'video' ? f.video : kind === 'thumb' ? f.thumb : f.image;
+    const col = kind === 'video' ? f.video : kind === 'thumb' ? f.thumb : kind === 'preview' ? f.preview : f.image;
     if (!col) throw badRequest('invalid_kind');
     const allowed = kind === 'video' ? ['mp4'] : ['jpg', 'jpeg', 'png', 'webp'];
     const e = ext.toLowerCase();

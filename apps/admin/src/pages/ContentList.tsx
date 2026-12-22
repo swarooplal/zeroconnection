@@ -51,7 +51,7 @@ export default function ContentList({ type }: { type: ContentType }) {
                 <td><Link to={`/${seg}/${r.id}`}><strong>{nameOf(r)}</strong></Link></td>
                 {type === 'video' && <td>{r.language}</td>}
                 {type !== 'photo' && <td>{duration(r.duration_sec ?? 0)}</td>}
-                <td>{[r.flag_main && 'Main', r.flag_trending && 'Trending', r.flag_latest && 'Latest', r.flag_hot && 'Hot'].filter(Boolean).map((x) => <span key={String(x)} className="pill">{x}</span>)}</td>
+                <td>{[r.top_rank ? `Top ${r.top_rank}` : null, r.flag_main && 'Main', r.flag_trending && 'Trending', r.flag_latest && 'Latest', r.flag_hot && 'Hot'].filter(Boolean).map((x) => <span key={String(x)} className="pill">{x}</span>)}</td>
                 <td>{r.is_paid ? <span className="pill dark">{rupees(r.price_paise)}</span> : <span className="pill">Free</span>}</td>
                 <td><span className={`pill ${r.status === 'published' ? 'ok' : 'warn'}`}>{r.status === 'published' ? 'Published' : 'Draft'}</span></td>
                 {editor && <td><div className="row" style={{ flexWrap: 'nowrap' }}>

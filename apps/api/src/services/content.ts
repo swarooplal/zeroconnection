@@ -122,39 +122,63 @@ export class ContentService {
     return { url: signed.url, expiresAt: signed.expiresAt };
   }
 
+  private photoCard(v: Viewer, p: any) {
+    const locked = this.locked(v, 'photo', p.id, p.is_paid);
+    return {
+      id: p.id as string,
+      caption: p.caption as string,
+      postedAs: p.posted_as as string,
+      isPaid: p.is_paid as boolean,
+      pricePaise: p.price_paise as number | null,
+      locked,
+      // A locked photo never exposes its full image. It gets only a tiny low-resolution teaser (blurred further by the app).
+      imageUrl: locked ? null : this.thumb(p.image_key),
+      previewUrl: locked ? this.thumb(p.preview_key) : null,
+      rank: (p.top_rank as number | null) ?? null,
+      likes: p.like_count as number,
+      comments: p.comment_count as number,
+      liked: p.liked as boolean,
+      commentsEnabled: p.comments_enabled as boolean,
+      createdAt: p.published_at as Date,
+    };
+  }
+
+  private photoRows(userId: string, where: string, order: string, limit: number, offset = 0) {
+    return this.db.query(
+      `select p.*, (select count(*)::int from likes l where l.item_type = 'photo' and l.item_id = p.id) as like_count,
+              (select count(*)::int from comments c where c.photo_id = p.id and c.deleted_at is null) as comment_count,
+              exists(select 1 from likes l where l.item_type = 'photo' and l.item_id = p.id and l.user_id = $1) as liked
+       from photos p where p.status = 'published' ${where}
+       order by ${order} limit ${limit} offset ${offset}`,
+      [userId],
+    );
+  }
+
   async photos(userId: string, tab: 'latest' | 'trending' | 'hot', page: number) {
     const col = FLAG_COL[tab];
     const v = await this.viewer(userId);
     const limit = 20;
-    const r = await this.db.query(
-      `select p.*, (select count(*)::int from likes l where l.item_type = 'photo' and l.item_id = p.id) as like_count,
-              (select count(*)::int from comments c where c.photo_id = p.id and c.deleted_at is null) as comment_count,
-              exists(select 1 from likes l where l.item_type = 'photo' and l.item_id = p.id and l.user_id = $1) as liked
-       from photos p where p.status = 'published' ${tab === 'latest' ? '' : `and p.${col}`}
-       order by p.published_at desc limit ${limit} offset $2`,
-      [userId, (page - 1) * limit],
-    );
-    return {
-      items: r.rows.map((p) => {
-        const locked = this.locked(v, 'photo', p.id, p.is_paid);
-        return {
-          id: p.id as string,
-          caption: p.caption as string,
-          postedAs: p.posted_as as string,
-          isPaid: p.is_paid as boolean,
-          pricePaise: p.price_paise as number | null,
-          locked,
-          // Locked photos never expose an image URL.
-          imageUrl: locked ? null : this.thumb(p.image_key),
-          likes: p.like_count as number,
-          comments: p.comment_count as number,
-          liked: p.liked as boolean,
-          commentsEnabled: p.comments_enabled as boolean,
-          createdAt: p.published_at as Date,
-        };
-      }),
-      page,
-    };
+    const r = await this.photoRows(userId, tab === 'latest' ? '' : `and p.${col}`, 'p.published_at desc', limit, (page - 1) * limit);
+    return { items: r.rows.map((p) => this.photoCard(v, p)), page };
+  }
+
+  /** Photos landing: a ranked Top 10 row, then Hot, Trending and Latest rows. */
+  async photosHome(userId: string) {
+    const v = await this.viewer(userId);
+    const [top, hot, trending, latest] = await Promise.all([
+      this.photoRows(userId, 'and p.top_rank is not null', 'p.top_rank asc', 10),
+      this.photoRows(userId, 'and p.flag_hot', 'p.published_at desc', ROW_LIMIT),
+      this.photoRows(userId, 'and p.flag_trending', 'p.published_at desc', ROW_LIMIT),
+      this.photoRows(userId, '', 'p.published_at desc', ROW_LIMIT),
+    ]);
+    const mk = (r: { rows: any[] }) => r.rows.map((p) => this.photoCard(v, p));
+    const sections = [
+      { key: 'top10', title: 'Top 10 photos', items: mk(top) },
+      { key: 'hot', title: 'Hot', items: mk(hot) },
+      { key: 'trending', title: 'Trending', items: mk(trending) },
+      { key: 'latest', title: 'Latest', items: mk(latest) },
+    ];
+    return { sections: sections.filter((s) => s.items.length > 0) };
   }
 
   async bts(userId: string, tab: 'latest' | 'trending' | 'hot') {

@@ -33,6 +33,23 @@ export function readDuration(file: File, timeoutMs = 5000): Promise<number> {
   });
 }
 
+/** A tiny (48px wide) JPEG of a photo. Locked photos show only this, so the full picture is never sent to people who have not paid. */
+export async function makePreview(src: Blob): Promise<Blob | null> {
+  try {
+    if (typeof createImageBitmap !== 'function' || typeof document === 'undefined') return null;
+    const bmp = await createImageBitmap(src);
+    const w = 48;
+    const h = Math.max(1, Math.round((bmp.height / bmp.width) * w));
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const ctx = c.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(bmp, 0, 0, w, h);
+    bmp.close?.();
+    return await new Promise((res) => c.toBlob((b) => res(b), 'image/jpeg', 0.6));
+  } catch { return null; }
+}
+
 /** Shows a picture of a chosen file (before upload) so the admin can verify it. */
 function useObjectUrl(file: File | null): string | null {
   const [url, setUrl] = useState<string | null>(null);
@@ -47,9 +64,9 @@ function useObjectUrl(file: File | null): string | null {
 
 interface Form {
   title: string; description: string; language: string; category: string; posted_as: string;
-  is_paid: boolean; price: string; flag_main: boolean; flag_trending: boolean; flag_latest: boolean; flag_hot: boolean; comments_enabled: boolean;
+  is_paid: boolean; price: string; flag_main: boolean; flag_trending: boolean; flag_latest: boolean; flag_hot: boolean; comments_enabled: boolean; top_rank: string;
 }
-const EMPTY: Form = { title: '', description: '', language: 'Tamil', category: '', posted_as: '', is_paid: false, price: '', flag_main: false, flag_trending: false, flag_latest: false, flag_hot: false, comments_enabled: true };
+const EMPTY: Form = { title: '', description: '', language: 'Tamil', category: '', posted_as: '', is_paid: false, price: '', flag_main: false, flag_trending: false, flag_latest: false, flag_hot: false, comments_enabled: true, top_rank: '' };
 
 export function validate(type: ContentType, f: Form, hasFile: boolean, isNew: boolean): Record<string, string> {
   const e: Record<string, string> = {};
@@ -85,7 +102,7 @@ export default function ContentForm({ type }: { type: ContentType }) {
   useEffect(() => {
     if (!row || loaded.current) return;
     loaded.current = true;
-    setF({ title: row.title ?? row.caption ?? '', description: row.description ?? '', language: row.language ?? 'Tamil', category: row.category ?? '', posted_as: row.posted_as ?? '', is_paid: row.is_paid, price: paiseToRupeeInput(row.price_paise), flag_main: !!row.flag_main, flag_trending: row.flag_trending, flag_latest: row.flag_latest, flag_hot: row.flag_hot, comments_enabled: row.comments_enabled ?? true });
+    setF({ title: row.title ?? row.caption ?? '', description: row.description ?? '', language: row.language ?? 'Tamil', category: row.category ?? '', posted_as: row.posted_as ?? '', is_paid: row.is_paid, price: paiseToRupeeInput(row.price_paise), flag_main: !!row.flag_main, flag_trending: row.flag_trending, flag_latest: row.flag_latest, flag_hot: row.flag_hot, comments_enabled: row.comments_enabled ?? true, top_rank: row.top_rank ? String(row.top_rank) : '' });
   }, [row]);
 
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setF((p) => ({ ...p, [k]: v }));
@@ -108,7 +125,7 @@ export default function ContentForm({ type }: { type: ContentType }) {
     setBusy(true); setErr(null); setMsg('');
     try {
       const body: Record<string, unknown> = { description: f.description, is_paid: f.is_paid, price_paise: f.is_paid ? rupeesToPaise(f.price) : null, flag_trending: f.flag_trending, flag_latest: f.flag_latest, flag_hot: f.flag_hot };
-      if (type === 'photo') Object.assign(body, { caption: f.title.trim(), posted_as: f.posted_as, comments_enabled: f.comments_enabled });
+      if (type === 'photo') Object.assign(body, { caption: f.title.trim(), posted_as: f.posted_as, comments_enabled: f.comments_enabled, top_rank: f.top_rank ? Number(f.top_rank) : null });
       else Object.assign(body, { title: f.title.trim() });
       if (type === 'video') Object.assign(body, { language: f.language, category: f.category, flag_main: f.flag_main });
       if (dur !== null && type !== 'photo') body.duration_sec = dur;
@@ -128,6 +145,19 @@ export default function ContentForm({ type }: { type: ContentType }) {
         setStage(`Uploading ${kind === 'thumb' ? 'thumbnail' : kind}…`); setPct(0);
         const slot = await api<{ url: string }>('POST', `/admin/${seg}/${itemId}/upload-url`, { kind, ext });
         await uploadFile(slot.url, fl, setPct);
+      }
+      if (type === 'photo') {
+        // The teaser shown on locked photos: made from the new file, or from the saved picture the first time an older photo is edited.
+        try {
+          let blob: Blob | null = null;
+          if (file) blob = await makePreview(file);
+          else if (row?.image_url && !row.has_preview) blob = await makePreview(await (await fetch(row.image_url)).blob());
+          if (blob) {
+            setStage('Uploading preview…'); setPct(0);
+            const slot = await api<{ url: string }>('POST', `/admin/${seg}/${itemId}/upload-url`, { kind: 'preview', ext: 'jpg' });
+            await uploadFile(slot.url, new File([blob], 'preview.jpg', { type: 'image/jpeg' }), setPct);
+          }
+        } catch { setMsg('Saved, but the locked-photo preview could not be made. Locked photos will show a plain lock.'); }
       }
       if (publish !== null) { setStage(publish ? 'Publishing…' : 'Saving draft…'); await api('POST', `/admin/${seg}/${itemId}/publish`, { published: publish }); }
       if (isNew) { nav(`/${seg}`); return; }
@@ -190,6 +220,15 @@ export default function ContentForm({ type }: { type: ContentType }) {
             <Toggle label="Latest" checked={f.flag_latest} onChange={(v) => set('flag_latest', v)} />
             <Toggle label="Hot" checked={f.flag_hot} onChange={(v) => set('flag_hot', v)} />
             {type === 'photo' && <Toggle label="Allow comments" checked={f.comments_enabled} onChange={(v) => set('comments_enabled', v)} />}
+            {type === 'photo' && (
+              <Field label="Top 10 position">
+                <select value={f.top_rank} onChange={(e) => set('top_rank', e.target.value)} aria-label="Top 10 position">
+                  <option value="">Not in Top 10</option>
+                  {Array.from({ length: 10 }, (_, i) => <option key={i + 1} value={String(i + 1)}>{`#${i + 1}`}</option>)}
+                </select>
+                <span className="small muted">Shown in the ranked Top 10 row with a big number. Using a number that is taken moves it from the other photo.</span>
+              </Field>
+            )}
           </div>
         </div>
         {editor && (

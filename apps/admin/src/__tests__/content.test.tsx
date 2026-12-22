@@ -121,6 +121,24 @@ describe('upload form', () => {
     expect(screen.queryByLabelText('Thumbnail')).toBeNull();
   });
 
+  it('photo form lets the admin pick a Top 10 position and sends it (null when none)', async () => {
+    const calls = mockApi({
+      'POST /admin/photos': { body: { id: 'ph-1' } },
+      'POST /admin/photos/ph-1/upload-url': { body: { url: 'http://api/media/upload?x' } },
+      'POST /admin/photos/ph-1/publish': { body: { ok: true } },
+    });
+    renderForm('photo', '/photos/new');
+    const user = userEvent.setup();
+    const sel = screen.getByLabelText('Top 10 position') as HTMLSelectElement;
+    expect([...sel.options].map((o) => o.value)).toEqual(['', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10']);
+    await user.type(screen.getByLabelText('Caption'), 'Hello');
+    await user.selectOptions(sel, '3');
+    await user.upload(screen.getByLabelText('Main file'), new File(['i'], 'p.png', { type: 'image/png' }));
+    await user.click(screen.getByRole('button', { name: 'Publish' }));
+    expect(await screen.findByText('LIST PAGE')).toBeInTheDocument();
+    expect(calls.find((c) => c.path === '/admin/photos')!.body).toMatchObject({ caption: 'Hello', top_rank: 3 });
+  });
+
   it('rejects an oversized image before uploading', async () => {
     mockApi({});
     renderForm('photo', '/photos/new');

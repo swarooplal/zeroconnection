@@ -438,3 +438,36 @@ describe('home cards for the hero and hover preview', () => {
     if (mine) { expect(mine.liked).toBe(true); expect(mine.inMyList).toBe(true); }
   });
 });
+
+describe('photos: top 10 rank and locked preview', () => {
+  it('ranks photos, moves a rank between photos, and gives locked ones only a teaser', async () => {
+    const a = await t.seedItem('photos', { title: 'Rank A' });
+    const b = await t.seedItem('photos', { title: 'Rank B' });
+    const locked = await t.seedItem('photos', { title: 'Rank Locked', paid: true });
+    await t.db.query(`update photos set preview_key = 'photos/x/preview-1.jpg' where id = $1`, [locked]);
+    expect((await t.call('PATCH', `/admin/photos/${a}`, { token: admin, body: { top_rank: 1 } })).status).toBe(200);
+    expect((await t.call('PATCH', `/admin/photos/${locked}`, { token: admin, body: { top_rank: 2 } })).status).toBe(200);
+    // giving rank 1 to B takes it from A
+    expect((await t.call('PATCH', `/admin/photos/${b}`, { token: admin, body: { top_rank: 1 } })).status).toBe(200);
+    const ranks = await t.db.query('select id, top_rank from photos where top_rank is not null order by top_rank');
+    expect(ranks.rows.map((r) => r.id)).toEqual([b, locked]);
+    expect((await t.db.query('select top_rank from photos where id = $1', [a])).rows[0].top_rank).toBeNull();
+    expect((await t.call('PATCH', `/admin/photos/${a}`, { token: admin, body: { top_rank: 11 } })).status).toBe(400);
+    const u = await t.newUser();
+    const home = await t.call('GET', '/v1/photos/home', { token: u.token });
+    expect(home.status).toBe(200);
+    const top = home.json.sections.find((s: any) => s.key === 'top10');
+    expect(top.items.map((i: any) => i.rank)).toEqual([1, 2]);
+    expect(top.items[0].imageUrl).toBeTruthy();
+    const lk = top.items[1];
+    expect(lk.locked).toBe(true);
+    expect(lk.imageUrl).toBeNull();
+    expect(lk.previewUrl).toContain('preview-1.jpg');
+    expect(JSON.stringify(home.json)).not.toContain(`photos/${locked}`);
+    // admin can upload a preview, and only for photos
+    const slot = await t.call('POST', `/admin/photos/${locked}/upload-url`, { token: admin, body: { kind: 'preview', ext: 'jpg' } });
+    expect(slot.status).toBe(200);
+    const v = await t.seedItem('videos');
+    expect((await t.call('POST', `/admin/videos/${v}/upload-url`, { token: admin, body: { kind: 'preview', ext: 'jpg' } })).status).toBe(400);
+  });
+});

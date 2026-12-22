@@ -1,56 +1,70 @@
 import { Icon } from '@zc/ui';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { api, errorText } from '../api';
+import { PhotoTile, PhotoViewer } from '../components/PhotoViewer';
 import { UnlockSheet } from '../components/Unlock';
-import { ago, compact, rupees } from '../format';
 import { useToast } from '../hooks';
 import type { Photo } from '../types';
 
-type Tab = 'trending' | 'hot' | 'latest';
-interface Comment { id: string; body: string; createdAt: string; userName: string }
+type Tab = 'latest' | 'trending' | 'hot';
+interface PSection { key: string; title: string; items: Photo[] }
+type Ctx = { list: Photo[]; index: number } | null;
 
-function Comments({ photo, onCount }: { photo: Photo; onCount: (n: number) => void }) {
-  const [items, setItems] = useState<Comment[] | null>(null);
-  const [text, setText] = useState('');
-  const [err, setErr] = useState('');
-  useEffect(() => { void api<{ items: Comment[] }>('GET', `/v1/photos/${photo.id}/comments`).then((r) => setItems(r.items)).catch((e) => setErr(errorText(e))); }, [photo.id]);
-  async function send(e: React.FormEvent) {
-    e.preventDefault();
-    if (!text.trim()) return;
-    setErr('');
-    try { await api('POST', `/v1/photos/${photo.id}/comments`, { body: text.trim() }); const r = await api<{ items: Comment[] }>('GET', `/v1/photos/${photo.id}/comments`); setItems(r.items); onCount(r.items.length); setText(''); }
-    catch (x) { setErr(errorText(x)); }
-  }
+function RankedRow({ s, open }: { s: PSection; open: (i: number) => void }) {
   return (
-    <div className="comments">
-      {err && <div className="err" role="alert">{err}</div>}
-      {items === null ? <p className="muted small">Loading…</p> : items.length === 0 ? <p className="muted small">No comments yet.</p> : items.map((c) => <p key={c.id}><b style={{ fontWeight: 500 }}>{c.userName}</b> <span className="muted">{c.body}</span></p>)}
-      {photo.commentsEnabled && !photo.locked && <form onSubmit={send}><input className="input" placeholder="Add a comment" aria-label="Add a comment" maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} /><button className="btn" disabled={!text.trim()}>Post</button></form>}
-    </div>
+    <section className="section" aria-label={s.title}>
+      <div className="sh"><h2>{s.title}</h2></div>
+      <ol className="row rankrow">
+        {s.items.map((p, i) => (
+          <li key={p.id} className="rankitem">
+            <span className="num" aria-hidden="true">{p.rank ?? i + 1}</span>
+            <PhotoTile p={p} onOpen={() => open(i)} rank />
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+function PhotoRow({ s, open }: { s: PSection; open: (i: number) => void }) {
+  return (
+    <section className="section" aria-label={s.title}>
+      <div className="sh"><h2>{s.title}</h2></div>
+      <div className="row prow">{s.items.map((p, i) => <PhotoTile key={p.id} p={p} onOpen={() => open(i)} />)}</div>
+    </section>
   );
 }
 
 export default function Photos() {
-  const [tab, setTab] = useState<Tab>('trending');
-  const [items, setItems] = useState<Photo[]>([]);
+  const [view, setView] = useState<'rows' | 'grid'>('rows');
+  const [sections, setSections] = useState<PSection[] | null>(null);
+  const [tab, setTab] = useState<Tab>('latest');
+  const [grid, setGrid] = useState<Photo[]>([]);
   const [page, setPage] = useState(1);
   const [more, setMore] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [gridLoading, setGridLoading] = useState(false);
   const [err, setErr] = useState('');
-  const [open, setOpen] = useState<string | null>(null);
+  const [ctx, setCtx] = useState<Ctx>(null);
   const [unlock, setUnlock] = useState<Photo | null>(null);
   const toast = useToast();
 
-  async function load(t: Tab, p: number) {
-    setLoading(true); setErr('');
+  useEffect(() => { api<{ sections: PSection[] }>('GET', '/v1/photos/home').then((r) => setSections(r.sections)).catch((e) => setErr(errorText(e))); }, []);
+
+  const loadGrid = useCallback(async (t: Tab, p: number) => {
+    setGridLoading(true); setErr('');
     try {
       const r = await api<{ items: Photo[] }>('GET', `/v1/photos?tab=${t}&page=${p}`);
-      setItems((cur) => (p === 1 ? r.items : [...cur, ...r.items])); setMore(r.items.length >= 20); setPage(p);
-    } catch (e) { setErr(errorText(e)); } finally { setLoading(false); }
-  }
-  useEffect(() => { setOpen(null); void load(tab, 1); }, [tab]);
+      setGrid((cur) => (p === 1 ? r.items : [...cur, ...r.items])); setMore(r.items.length >= 20); setPage(p);
+    } catch (e) { setErr(errorText(e)); } finally { setGridLoading(false); }
+  }, []);
+  useEffect(() => { if (view === 'grid') void loadGrid(tab, 1); }, [view, tab, loadGrid]);
 
-  const patch = (id: string, p: Partial<Photo>) => setItems((cur) => cur.map((x) => (x.id === id ? { ...x, ...p } : x)));
+  // One change (like, comment count) is applied to every list that shows that photo.
+  const patch = (id: string, p: Partial<Photo>) => {
+    setSections((cur) => cur && cur.map((s) => ({ ...s, items: s.items.map((x) => (x.id === id ? { ...x, ...p } : x)) })));
+    setGrid((cur) => cur.map((x) => (x.id === id ? { ...x, ...p } : x)));
+    setCtx((c) => c && { ...c, list: c.list.map((x) => (x.id === id ? { ...x, ...p } : x)) });
+  };
   async function like(p: Photo) {
     const on = !p.liked;
     patch(p.id, { liked: on, likes: p.likes + (on ? 1 : -1) });
@@ -60,38 +74,40 @@ export default function Photos() {
     const url = location.origin + '/photos';
     try { if (navigator.share) await navigator.share({ title: 'ZeroConnection', url }); else { await navigator.clipboard.writeText(url); toast.show('Link copied'); } } catch { /* cancelled */ }
   }
+  const openFrom = (list: Photo[]) => (i: number) => setCtx({ list, index: i });
+  const empty = sections !== null && sections.length === 0;
 
   return (
     <div className="wrap page">
-      <div className="feed">
+      <div className="phead">
         <h1>Photos</h1>
-        <div className="tabs" role="tablist">
-          {(['trending', 'hot', 'latest'] as Tab[]).map((t) => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{t[0]!.toUpperCase() + t.slice(1)}</button>)}
+        <div className="seg" role="group" aria-label="View">
+          <button className={view === 'rows' ? 'on' : ''} aria-pressed={view === 'rows'} onClick={() => setView('rows')}><Icon name="list" size={18} />Browse</button>
+          <button className={view === 'grid' ? 'on' : ''} aria-pressed={view === 'grid'} onClick={() => setView('grid')}><Icon name="grid" size={18} />Grid</button>
         </div>
-        {err && <div className="err" role="alert">{err}</div>}
-        {!loading && !err && items.length === 0 && <div className="empty">No photos here yet.</div>}
-        {items.map((p) => (
-          <article className="post" key={p.id} aria-label={p.caption}>
-            <div className="who"><span className="avatar">{(p.postedAs || 'Z').charAt(0).toUpperCase()}</span><div><b>{p.postedAs || 'ZeroConnection'}</b><span className="small muted">{ago(p.createdAt)}</span></div></div>
-            <div className="img">
-              {p.imageUrl && <img src={p.imageUrl} alt={p.caption} loading="lazy" />}
-              {p.locked && (
-                <div className="lock"><Icon name="lock" size={28} /><div>Paid post</div>
-                  <button className="btn onimage" onClick={() => setUnlock(p)}>Unlock{p.pricePaise ? ` · ${rupees(p.pricePaise)}` : ''}</button></div>
-              )}
-            </div>
-            <div className="acts">
-              <button onClick={() => like(p)} aria-pressed={p.liked} aria-label={p.liked ? 'Unlike' : 'Like'}><Icon name="heart" size={22} filled={p.liked} />{compact(p.likes)}</button>
-              <button onClick={() => setOpen(open === p.id ? null : p.id)} aria-label="Comments" aria-expanded={open === p.id}><Icon name="comment" size={22} />{compact(p.comments)}</button>
-              <button onClick={share} aria-label="Share"><Icon name="share" size={22} /></button>
-            </div>
-            {p.caption && <div>{p.caption}</div>}
-            {open === p.id && <Comments photo={p} onCount={(n) => patch(p.id, { comments: n })} />}
-          </article>
-        ))}
-        {loading && <div className="empty">Loading…</div>}
-        {more && !loading && <button className="btn secondary block" onClick={() => load(tab, page + 1)}>Load more</button>}
       </div>
+      {err && <div className="err" role="alert">{err}</div>}
+      {view === 'rows' && (
+        <>
+          {sections === null && !err && <div className="empty">Loading…</div>}
+          {empty && <div className="empty">No photos here yet.</div>}
+          {sections?.map((s) => (s.key === 'top10'
+            ? <RankedRow key={s.key} s={s} open={openFrom(s.items)} />
+            : <PhotoRow key={s.key} s={s} open={openFrom(s.items)} />))}
+        </>
+      )}
+      {view === 'grid' && (
+        <>
+          <div className="tabs" role="tablist">
+            {(['latest', 'trending', 'hot'] as Tab[]).map((t) => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{t[0]!.toUpperCase() + t.slice(1)}</button>)}
+          </div>
+          {!gridLoading && !err && grid.length === 0 && <div className="empty">No photos here yet.</div>}
+          <div className="pgrid">{grid.map((p, i) => <PhotoTile key={p.id} p={p} onOpen={() => openFrom(grid)(i)} />)}</div>
+          {gridLoading && <div className="empty">Loading…</div>}
+          {more && !gridLoading && <button className="btn secondary block" style={{ marginTop: 24 }} onClick={() => loadGrid(tab, page + 1)}>Load more</button>}
+        </>
+      )}
+      {ctx && <PhotoViewer list={ctx.list} index={ctx.index} onIndex={(i) => setCtx({ ...ctx, index: i })} onClose={() => setCtx(null)} onLike={like} onUnlock={(p) => { setCtx(null); setUnlock(p); }} onShare={share} onCount={(id, n) => patch(id, { comments: n })} />}
       {unlock && <UnlockSheet type="photo" id={unlock.id} name="this photo" pricePaise={unlock.pricePaise} onClose={() => setUnlock(null)} />}
       {toast.msg && <div className="toast" role="status">{toast.msg}</div>}
     </div>

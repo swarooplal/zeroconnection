@@ -15,5 +15,5 @@ export interface Me {
 }
 export interface Photo {
   id: string; caption: string; postedAs: string; isPaid: boolean; pricePaise: number | null; locked: boolean;
-  imageUrl: string | null; likes: number; comments: number; liked: boolean; commentsEnabled: boolean; createdAt: string;
+  imageUrl: string | null; previewUrl?: string | null; rank?: number | null; likes: number; comments: number; liked: boolean; commentsEnabled: boolean; createdAt: string;
 }

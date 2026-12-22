@@ -173,6 +173,7 @@ export async function buildApp(deps: Deps): Promise<{ app: FastifyInstance; serv
   app.get('/v1/videos/:id', { preHandler: userAuth }, async (req) => content.videoDetail(req.user!.id, uuid.parse((req.params as any).id)));
   app.post('/v1/videos/:id/playback', { preHandler: userAuth }, async (req) => content.playback(req.user!.id, 'video', uuid.parse((req.params as any).id)));
   app.post('/v1/bts/:id/playback', { preHandler: userAuth }, async (req) => content.playback(req.user!.id, 'bts', uuid.parse((req.params as any).id)));
+  app.get('/v1/photos/home', { preHandler: userAuth }, async (req) => content.photosHome(req.user!.id));
   app.get('/v1/photos', { preHandler: userAuth }, async (req) => {
     const q = z.object({ tab: z.enum(['latest', 'trending', 'hot']).default('latest'), page: z.coerce.number().int().min(1).max(1000).default(1) }).parse(req.query);
     return content.photos(req.user!.id, q.tab, q.page);
@@ -339,7 +340,7 @@ export async function buildApp(deps: Deps): Promise<{ app: FastifyInstance; serv
     const flags = { flag_trending: z.boolean().optional(), flag_latest: z.boolean().optional(), flag_hot: z.boolean().optional() };
     if (t === 'video') return z.object({ ...base, ...flags, title: z.string().trim().min(1).max(200), language: z.enum(['Tamil', 'Malayalam', 'Hindi']), category: z.string().max(80).optional(), duration_sec: z.number().int().min(0).optional(), flag_main: z.boolean().optional() });
     if (t === 'bts') return z.object({ ...base, ...flags, title: z.string().trim().min(1).max(200), duration_sec: z.number().int().min(0).optional() });
-    return z.object({ ...base, ...flags, caption: z.string().trim().min(1).max(300), posted_as: z.string().max(80).optional(), comments_enabled: z.boolean().optional() });
+    return z.object({ ...base, ...flags, caption: z.string().trim().min(1).max(300), posted_as: z.string().max(80).optional(), comments_enabled: z.boolean().optional(), top_rank: z.number().int().min(1).max(10).nullable().optional() });
   };
   const checkPaid = (b: Record<string, unknown>) => {
     if (b.is_paid === true && !b.price_paise) throw badRequest('invalid_price', 'A paid item needs a price');
@@ -363,7 +364,7 @@ export async function buildApp(deps: Deps): Promise<{ app: FastifyInstance; serv
       return { ok: true };
     });
     app.post(`/admin/${seg}/:id/upload-url`, { preHandler: editor }, async (req) => {
-      const b = z.object({ kind: z.enum(['video', 'thumb', 'image']), ext: z.string().min(2).max(5) }).parse(req.body);
+      const b = z.object({ kind: z.enum(['video', 'thumb', 'image', 'preview']), ext: z.string().min(2).max(5) }).parse(req.body);
       return admin.uploadSlot(req.admin!.id, type, uuid.parse((req.params as any).id), b.kind, b.ext);
     });
     app.post(`/admin/${seg}/:id/publish`, { preHandler: editor }, async (req) => {
