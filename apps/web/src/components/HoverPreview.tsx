@@ -15,6 +15,24 @@ export function usePreview() {
   const close = useRef<number>();
   const clear = () => { window.clearTimeout(open.current); window.clearTimeout(close.current); };
   useEffect(() => clear, []);
+  // The panel is fixed to the viewport, so it must never outlive the card it belongs to.
+  useEffect(() => {
+    if (!rect) return;
+    const shut = () => { clear(); setRect(null); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') shut(); };
+    window.addEventListener('scroll', shut, { capture: true, passive: true });
+    window.addEventListener('wheel', shut, { passive: true });
+    window.addEventListener('touchmove', shut, { passive: true });
+    window.addEventListener('resize', shut);
+    window.addEventListener('keydown', esc);
+    return () => {
+      window.removeEventListener('scroll', shut, { capture: true });
+      window.removeEventListener('wheel', shut);
+      window.removeEventListener('touchmove', shut);
+      window.removeEventListener('resize', shut);
+      window.removeEventListener('keydown', esc);
+    };
+  }, [rect]);
   return {
     rect,
     onEnter: (el: HTMLElement) => { if (!canHover()) return; clear(); open.current = window.setTimeout(() => setRect(el.getBoundingClientRect()), 380); },
