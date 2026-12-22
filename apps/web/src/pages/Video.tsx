@@ -6,6 +6,7 @@ import { MediaCard } from '../components/Media';
 import { UnlockSheet } from '../components/Unlock';
 import { duration } from '../format';
 import { useLoad } from '../hooks';
+import { Heart } from '../components/Heart';
 import type { Section, VideoDetail } from '../types';
 
 export default function Video() {
@@ -68,7 +69,7 @@ export default function Video() {
           <h1 style={{ marginTop: 20 }}>{v.title}</h1>
           <div className="muted small" style={{ marginTop: 4 }}>{[v.language, duration(v.durationSec), v.category].filter(Boolean).join(' · ')}</div>
           <div className="actions">
-            <button className="btn soft" aria-pressed={v.liked} onClick={() => toggle('like')}><Icon name="heart" size={18} filled={v.liked} />{v.liked ? 'Liked' : 'Like'}</button>
+            <button className="btn soft" aria-pressed={v.liked} onClick={() => toggle('like')}><Heart on={!!v.liked} size={18} />{v.liked ? 'Liked' : 'Like'}</button>
             <button className="btn soft" aria-pressed={v.inMyList} onClick={() => toggle('my-list')}><Icon name={v.inMyList ? 'check' : 'plus'} size={18} />{v.inMyList ? 'In My List' : 'Add to My List'}</button>
           </div>
           {v.description && <p className="muted" style={{ margin: 0, maxWidth: 760 }}>{v.description}</p>}

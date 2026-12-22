@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { duration } from '../format';
 import type { Card } from '../types';
+import { Heart } from './Heart';
 
 const canHover = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(hover: hover) and (pointer: fine) and (min-width: 900px)').matches;
 
@@ -72,7 +73,7 @@ export function PreviewPanel({ item, rect, keep, leave }: { item: Card; rect: DO
         <div className="btns">
           <button className="roundbtn solid" onClick={() => go(true)} aria-label={item.locked ? 'Unlock' : 'Play'}><Icon name={item.locked ? 'lock' : 'play'} size={18} /></button>
           <button className="roundbtn" onClick={() => toggle('my-list')} aria-pressed={listed} aria-label={listed ? 'Remove from My List' : 'Add to My List'}><Icon name={listed ? 'check' : 'plus'} size={18} /></button>
-          <button className="roundbtn" onClick={() => toggle('like')} aria-pressed={liked} aria-label={liked ? 'Unlike' : 'Like'}><Icon name="heart" size={18} filled={liked} /></button>
+          <button className="roundbtn" onClick={() => toggle('like')} aria-pressed={liked} aria-label={liked ? 'Unlike' : 'Like'}><Heart on={liked} size={18} /></button>
           <button className="roundbtn more" onClick={() => go(false)} aria-label="More info"><Icon name="chevdown" size={18} /></button>
         </div>
         <div className="meta">{meta}{item.locked ? <span className="paidtag dark">PAID</span> : null}</div>

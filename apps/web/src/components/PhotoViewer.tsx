@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { ago, compact, rupees } from '../format';
 import type { Photo } from '../types';
 import { Comments } from './Comments';
+import { Heart } from './Heart';
 
 export function PhotoTile({ p, onOpen, rank }: { p: Photo; onOpen: () => void; rank?: boolean }) {
   const src = p.imageUrl ?? p.previewUrl ?? null;
@@ -54,7 +55,7 @@ export function PhotoViewer({ list, index, onIndex, onClose, onLike, onUnlock, o
         <div className="who"><span className="avatar">{(p.postedAs || 'Z').charAt(0).toUpperCase()}</span><div><b>{p.postedAs || 'ZeroConnection'}</b><span className="small muted">{ago(p.createdAt)}</span></div></div>
         {p.caption && <p className="cap">{p.caption}</p>}
         <div className="acts">
-          <button onClick={() => onLike(p)} aria-pressed={p.liked} aria-label={p.liked ? 'Unlike' : 'Like'}><Icon name="heart" size={22} filled={p.liked} />{compact(p.likes)}</button>
+          <button onClick={() => onLike(p)} aria-pressed={p.liked} aria-label={p.liked ? 'Unlike' : 'Like'}><Heart on={p.liked} size={22} />{compact(p.likes)}</button>
           <span className="cnt"><Icon name="comment" size={22} />{compact(p.comments)}</span>
           <button onClick={onShare} aria-label="Share"><Icon name="share" size={22} /></button>
         </div>

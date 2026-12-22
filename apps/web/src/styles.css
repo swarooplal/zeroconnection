@@ -183,6 +183,17 @@ h2 { font-size: 18px; line-height: 26px; font-weight: 500; margin: 0; }
 .viewer .vside .cap { margin: 10px 0 0; }
 .viewer .vside .acts { display: flex; align-items: center; gap: 18px; margin: 10px 0 6px; } .viewer .vside .acts button, .viewer .vside .acts .cnt { background: none; border: 0; padding: 0; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-2); } .viewer .vside .acts svg { color: var(--ink); }
 .viewer .roundbtn { background: rgba(255,255,255,.14); }
+/* the close button must stay visible on both the dark stage and the white side panel */
+.viewer .vclose { background: rgba(23,26,32,.92); border-color: rgba(255,255,255,.75); }
+@media (min-width: 900px) { .viewer .vclose { right: calc(380px + 16px); } }
+.heart { position: relative; display: inline-grid; place-items: center; }
+.heart.pop svg { animation: heartpop .5s cubic-bezier(.2, 1.7, .4, 1); }
+.heart .ring { position: absolute; inset: -5px; border-radius: 50%; border: 2px solid currentColor; opacity: 0; animation: heartring .55s ease-out; pointer-events: none; }
+.heart .spark { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; border-radius: 50%; background: currentColor; opacity: 0; transform: rotate(var(--a)) translateY(-6px); animation: heartspark .6s .05s ease-out forwards; pointer-events: none; }
+@keyframes heartpop { 0% { transform: scale(.6); } 45% { transform: scale(1.4); } 75% { transform: scale(.92); } 100% { transform: scale(1); } }
+@keyframes heartring { 0% { transform: scale(.4); opacity: .7; } 100% { transform: scale(1.7); opacity: 0; } }
+@keyframes heartspark { 0% { opacity: 1; transform: rotate(var(--a)) translateY(-6px) scale(1); } 100% { opacity: 0; transform: rotate(var(--a)) translateY(-20px) scale(.2); } }
+@media (prefers-reduced-motion: reduce) { .heart.pop svg, .heart .ring, .heart .spark { animation: none; } }
 @media (min-width: 900px) {
   .viewer { grid-template-rows: none; grid-template-columns: minmax(0, 1fr) 380px; }
   .viewer .vstage { padding: 24px 24px; }
