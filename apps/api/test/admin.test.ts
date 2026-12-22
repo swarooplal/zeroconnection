@@ -491,3 +491,21 @@ describe('bts: top 10 rank and home rows', () => {
     expect((await t.call('GET', '/v1/bts/home')).status).toBe(401);
   });
 });
+
+describe('bts detail page', () => {
+  it('serves a BTS detail with like state and gates playback like videos', async () => {
+    const free = await t.seedItem('bts', { title: 'Bts Detail Free' });
+    const paid = await t.seedItem('bts', { title: 'Bts Detail Paid', paid: true });
+    const u = await t.newUser();
+    const d = await t.call('GET', `/v1/bts/${free}`, { token: u.token });
+    expect(d.status).toBe(200);
+    expect(d.json).toMatchObject({ id: free, type: 'bts', liked: false, inMyList: false, locked: false });
+    await t.call('PUT', `/v1/bts/${free}/like`, { token: u.token });
+    expect((await t.call('GET', `/v1/bts/${free}`, { token: u.token })).json).toMatchObject({ liked: true, likes: 1 });
+    const p = await t.call('GET', `/v1/bts/${paid}`, { token: u.token });
+    expect(p.json.locked).toBe(true);
+    expect((await t.call('POST', `/v1/bts/${paid}/playback`, { token: u.token })).status).toBe(403);
+    expect((await t.call('GET', `/v1/bts/${'00000000-0000-4000-8000-000000000000'}`, { token: u.token })).status).toBe(404);
+    expect((await t.call('GET', `/v1/bts/${free}`)).status).toBe(401);
+  });
+});

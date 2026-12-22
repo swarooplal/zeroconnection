@@ -30,7 +30,7 @@ export function MediaCard({ item, onOpen, big }: { item: Card; onOpen?: (c: Card
   if (onOpen) return <button className="card" onClick={() => onOpen(item)} aria-label={item.title}>{inner}</button>;
   return (
     <>
-      <Link className="card" to={`/video/${item.id}`} aria-label={item.title} onMouseEnter={(e) => pv.onEnter(e.currentTarget)} onMouseLeave={pv.onLeave} onClick={pv.shut}>{inner}</Link>
+      <Link className="card" to={`/${item.type === 'bts' ? 'bts' : 'video'}/${item.id}`} aria-label={item.title} onMouseEnter={(e) => pv.onEnter(e.currentTarget)} onMouseLeave={pv.onLeave} onClick={pv.shut}>{inner}</Link>
       {pv.rect && item.type === 'video' && <PreviewPanel item={item} rect={pv.rect} keep={pv.keep} leave={pv.onLeave} />}
     </>
   );

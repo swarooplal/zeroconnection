@@ -25,9 +25,10 @@ export default function App() {
         <Route index element={<Home />} />
         <Route path="section/:key" element={<Section />} />
         <Route path="search" element={<Search />} />
-        <Route path="video/:id" element={<Video />} />
+        <Route path="video/:id" element={<Video kind="video" />} />
         <Route path="photos" element={<Photos />} />
         <Route path="bts" element={<Bts />} />
+        <Route path="bts/:id" element={<Video kind="bts" />} />
         <Route path="plans" element={<Plans />} />
         <Route path="checkout" element={<Checkout />} />
         <Route path="payment-success" element={<Success />} />

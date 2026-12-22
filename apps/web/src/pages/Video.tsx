@@ -9,11 +9,12 @@ import { useLoad } from '../hooks';
 import { Heart } from '../components/Heart';
 import type { Section, VideoDetail } from '../types';
 
-export default function Video() {
+export default function Video({ kind = 'video' }: { kind?: 'video' | 'bts' }) {
+  const base = kind === 'bts' ? '/v1/bts' : '/v1/videos';
   const { id = '' } = useParams();
   const [params] = useSearchParams();
-  const { data: v, setData, error, loading } = useLoad(() => api<VideoDetail>('GET', `/v1/videos/${id}`), [id]);
-  const more = useLoad(() => api<{ sections: Section[] }>('GET', '/v1/home'), []);
+  const { data: v, setData, error, loading } = useLoad(() => api<VideoDetail>('GET', `${base}/${id}`), [id, kind]);
+  const more = useLoad(() => api<{ sections: Section[] }>('GET', kind === 'bts' ? '/v1/bts/home' : '/v1/home'), [kind]);
   const [src, setSrc] = useState<string | null>(null);
   const [playErr, setPlayErr] = useState('');
   const [sheet, setSheet] = useState(false);
@@ -27,7 +28,7 @@ export default function Video() {
     if (!v) return;
     if (v.locked) { setSheet(true); return; }
     setBusy(true); setPlayErr('');
-    try { setSrc((await api<{ url: string }>('POST', `/v1/videos/${id}/playback`)).url); }
+    try { setSrc((await api<{ url: string }>('POST', `${base}/${id}/playback`)).url); }
     catch (e) { if (e instanceof ApiError && e.code === 'payment_required') setSheet(true); else setPlayErr(errorText(e)); }
     finally { setBusy(false); }
   }
@@ -39,19 +40,19 @@ export default function Video() {
     const pos = Math.floor(el.currentTime);
     if (!force && Math.abs(pos - lastSaved.current) < 10) return;
     lastSaved.current = pos;
-    void api('PUT', `/v1/video/${id}/progress`, { positionSec: Math.min(pos, Math.floor(el.duration)), durationSec: Math.floor(el.duration) }).catch(() => {});
+    void api('PUT', `/v1/${kind}/${id}/progress`, { positionSec: Math.min(pos, Math.floor(el.duration)), durationSec: Math.floor(el.duration) }).catch(() => {});
   }
 
-  async function toggle(kind: 'like' | 'my-list') {
+  async function toggle(what: 'like' | 'my-list') {
     if (!v) return;
-    const on = kind === 'like' ? !v.liked : !v.inMyList;
-    setData({ ...v, ...(kind === 'like' ? { liked: on, likes: v.likes + (on ? 1 : -1) } : { inMyList: on }) }); // optimistic
-    try { await api(on ? 'PUT' : 'DELETE', `/v1/video/${id}/${kind}`); }
+    const on = what === 'like' ? !v.liked : !v.inMyList;
+    setData({ ...v, ...(what === 'like' ? { liked: on, likes: v.likes + (on ? 1 : -1) } : { inMyList: on }) }); // optimistic
+    try { await api(on ? 'PUT' : 'DELETE', `/v1/${kind}/${id}/${what}`); }
     catch { setData(v); }
   }
 
   if (loading && !v) return <div className="wrap page"><div className="empty">Loading…</div></div>;
-  if (!v) return <div className="wrap page"><div className="err" role="alert">{errorText(error)}</div><Link className="btn soft" to="/">Back to home</Link></div>;
+  if (!v) return <div className="wrap page"><div className="err" role="alert">{errorText(error)}</div><Link className="btn soft" to={kind === 'bts' ? '/bts' : '/'}>Back</Link></div>;
   const suggestions = [...new Map((more.data?.sections ?? []).flatMap((s) => s.items).filter((i) => i.id !== v.id).map((i) => [i.id, i])).values()].slice(0, 8);
   return (
     <div className="wrap page">
@@ -77,11 +78,11 @@ export default function Video() {
         {suggestions.length > 0 && (
           <aside className="side" aria-label="More like this">
             <h2>More like this</h2>
-            {suggestions.map((i) => <Link key={i.id} to={`/video/${i.id}`} className="mini"><div className="thumb">{i.thumbnailUrl ? <img src={i.thumbnailUrl} alt="" loading="lazy" /> : <div className="ph" />}</div><div><div className="t">{i.title}</div><div className="m small muted">{[i.language, duration(i.durationSec)].filter(Boolean).join(' · ')}</div></div></Link>)}
+            {suggestions.map((i) => <Link key={i.id} to={`/${kind === 'bts' ? 'bts' : 'video'}/${i.id}`} className="mini"><div className="thumb">{i.thumbnailUrl ? <img src={i.thumbnailUrl} alt="" loading="lazy" /> : <div className="ph" />}</div><div><div className="t">{i.title}</div><div className="m small muted">{[i.language, duration(i.durationSec)].filter(Boolean).join(' · ')}</div></div></Link>)}
           </aside>
         )}
       </div>
-      {sheet && <UnlockSheet type="video" id={v.id} name={v.title} pricePaise={v.pricePaise} onClose={() => setSheet(false)} />}
+      {sheet && <UnlockSheet type={kind} id={v.id} name={v.title} pricePaise={v.pricePaise} onClose={() => setSheet(false)} />}
     </div>
   );
 }

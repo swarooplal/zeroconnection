@@ -173,6 +173,7 @@ export async function buildApp(deps: Deps): Promise<{ app: FastifyInstance; serv
   app.get('/v1/videos/:id', { preHandler: userAuth }, async (req) => content.videoDetail(req.user!.id, uuid.parse((req.params as any).id)));
   app.post('/v1/videos/:id/playback', { preHandler: userAuth }, async (req) => content.playback(req.user!.id, 'video', uuid.parse((req.params as any).id)));
   app.post('/v1/bts/:id/playback', { preHandler: userAuth }, async (req) => content.playback(req.user!.id, 'bts', uuid.parse((req.params as any).id)));
+  app.get('/v1/bts/:id', { preHandler: userAuth }, async (req) => content.videoDetail(req.user!.id, uuid.parse((req.params as any).id), 'bts'));
   app.get('/v1/bts/home', { preHandler: userAuth }, async (req) => content.btsHome(req.user!.id));
   app.get('/v1/photos/home', { preHandler: userAuth }, async (req) => content.photosHome(req.user!.id));
   app.get('/v1/photos', { preHandler: userAuth }, async (req) => {

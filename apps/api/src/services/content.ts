@@ -84,22 +84,22 @@ export class ContentService {
     return { sections: sections.filter((s) => s.items.length > 0) };
   }
 
-  async videoDetail(userId: string, id: string) {
-    const r = await this.db.query(`select * from videos where id = $1 and status = 'published'`, [id]);
+  async videoDetail(userId: string, id: string, type: 'video' | 'bts' = 'video') {
+    const r = await this.db.query(`select * from ${TABLE[type]} where id = $1 and status = 'published'`, [id]);
     const row = r.rows[0];
-    if (!row) throw notFound('video_not_found');
+    if (!row) throw notFound(type === 'bts' ? 'bts_not_found' : 'video_not_found');
     const v = await this.viewer(userId);
     const [liked, listed, prog, likes] = await Promise.all([
-      this.db.query(`select 1 from likes where user_id = $1 and item_type = 'video' and item_id = $2`, [userId, id]),
-      this.db.query(`select 1 from my_list where user_id = $1 and item_type = 'video' and item_id = $2`, [userId, id]),
-      this.db.query(`select position_sec from watch_progress where user_id = $1 and item_type = 'video' and item_id = $2`, [userId, id]),
-      this.db.query(`select count(*)::int as n from likes where item_type = 'video' and item_id = $1`, [id]),
+      this.db.query(`select 1 from likes where user_id = $1 and item_type = $3 and item_id = $2`, [userId, id, type]),
+      this.db.query(`select 1 from my_list where user_id = $1 and item_type = $3 and item_id = $2`, [userId, id, type]),
+      this.db.query(`select position_sec from watch_progress where user_id = $1 and item_type = $3 and item_id = $2`, [userId, id, type]),
+      this.db.query(`select count(*)::int as n from likes where item_type = $2 and item_id = $1`, [id, type]),
     ]);
-    const access = canAccess(v.plan, v.purchased.has(`video:${id}`), 'video', row.is_paid);
+    const access = canAccess(v.plan, v.purchased.has(`${type}:${id}`), type, row.is_paid);
     return {
-      ...this.card(v, 'video', row),
+      ...this.card(v, type, row),
       description: row.description as string,
-      category: row.category as string,
+      category: (row.category as string | undefined) ?? '',
       views: row.views as number,
       likes: likes.rows[0]!.n as number,
       liked: (liked.rowCount ?? 0) > 0,
