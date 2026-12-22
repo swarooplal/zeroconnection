@@ -16,6 +16,9 @@
     "admin:build": "npm run build -w @zc/admin",
     "web:dev": "npm run dev -w @zc/web",
     "web:test": "npm run test -w @zc/web",
-    "web:build": "npm run build -w @zc/web"
+    "web:build": "npm run build -w @zc/web",
+    "mobile:start": "npm run start -w @zc/mobile",
+    "mobile:typecheck": "npm run typecheck -w @zc/mobile",
+    "mobile:test": "npm run test -w @zc/mobile"
   }
 }
