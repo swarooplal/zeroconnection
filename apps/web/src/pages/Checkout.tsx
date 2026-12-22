@@ -23,7 +23,7 @@ function loadRazorpay(): Promise<any> {
 }
 
 export default function Checkout() {
-  const [q] = useSearchParams();
+  const [q, setQ] = useSearchParams();
   const nav = useNavigate();
   const { me, reload } = useAuth();
   const planId = q.get('plan');
@@ -85,6 +85,18 @@ export default function Checkout() {
       <div className="checkout">
         <div>
           {err && <div className="err" role="alert">{err}</div>}
+          {planId && plans.data && (
+            <>
+              <div className="eyebrow">Your plan</div>
+              {plans.data.items.map((p) => (
+                <button key={p.id} className={`opt${planId === p.id ? ' sel' : ''}`} aria-pressed={planId === p.id} disabled={busy} onClick={() => { setDevOrder(null); setQ({ plan: p.id }, { replace: true }); }}>
+                  <b>{p.name} · {rupees(p.price_paise)}</b>
+                  <span>{['Videos', p.includes_photos && 'Photos', p.includes_bts && 'BTS'].filter(Boolean).join(' + ')} · {p.validity_days} days</span>
+                </button>
+              ))}
+              <div style={{ height: 12 }} />
+            </>
+          )}
           <div className="eyebrow">Pay with</div>
           {METHODS.map(([k, label, hint, icon]) => (
             <button key={k} className={`opt pay${method === k ? ' sel' : ''}`} onClick={() => setMethod(k)} aria-pressed={method === k}><Icon name={icon} size={20} /><span style={{ display: 'block' }}><b>{label}</b><span>{hint}</span></span></button>

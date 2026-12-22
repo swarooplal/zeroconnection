@@ -89,6 +89,21 @@ describe('checkout', () => {
     expect(await screen.findByText('SUCCESS PAGE')).toBeInTheDocument();
   });
 
+  it('lets the person switch plan on the checkout page, and the total follows', async () => {
+    saveTokens({ accessToken: 'a', refreshToken: 'r' });
+    const calls = mockApi({
+      'GET /v1/me': { body: ME }, 'GET /v1/plans': { body: PLANS },
+      'POST /v1/payments/plan-order': { body: { orderId: 'o', amountPaise: 29900, currency: 'INR', keyId: '' } },
+    });
+    renderCheckout();
+    expect(await screen.findByRole('button', { name: 'Pay ₹199' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Plan C/ }));
+    expect(await screen.findByRole('button', { name: 'Pay ₹299' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Pay ₹299' }));
+    await screen.findByRole('button', { name: 'Complete test payment' });
+    expect(calls.find((c) => c.path === '/v1/payments/plan-order')!.body).toEqual({ planId: 'C' });
+  });
+
   it('shows the server message when the order cannot be created', async () => {
     saveTokens({ accessToken: 'a', refreshToken: 'r' });
     mockApi({
