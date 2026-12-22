@@ -418,3 +418,23 @@ describe('pagination', () => {
     expect((await t.call('GET', '/admin/videos?limit=1000', { token: admin })).status).toBe(400);
   });
 });
+
+describe('home cards for the hero and hover preview', () => {
+  it('carry description and like/my-list state, and never hand a locked item a preview URL', async () => {
+    const free = await t.seedItem('videos');
+    const u = await t.newUser();
+    await t.call('PUT', `/v1/video/${free}/like`, { token: u.token });
+    await t.call('PUT', `/v1/video/${free}/my-list`, { token: u.token });
+    const home = await t.call('GET', '/v1/home', { token: u.token });
+    const cards = home.json.sections.flatMap((s: any) => s.items);
+    expect(cards.length).toBeGreaterThan(0);
+    for (const c of cards) {
+      expect(typeof c.description).toBe('string');
+      if (c.locked) expect(c.previewUrl).toBeNull();
+      expect(typeof c.liked).toBe('boolean');
+      expect(typeof c.inMyList).toBe('boolean');
+    }
+    const mine = cards.find((c: any) => c.id === free);
+    if (mine) { expect(mine.liked).toBe(true); expect(mine.inMyList).toBe(true); }
+  });
+});

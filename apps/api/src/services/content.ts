@@ -30,6 +30,7 @@ export class ContentService {
   }
 
   private card(v: Viewer, type: 'video' | 'bts', r: any) {
+    const locked = this.locked(v, type, r.id, r.is_paid);
     return {
       id: r.id as string,
       type,
@@ -38,8 +39,11 @@ export class ContentService {
       durationSec: r.duration_sec as number,
       isPaid: r.is_paid as boolean,
       pricePaise: r.price_paise as number | null,
-      locked: this.locked(v, type, r.id, r.is_paid),
+      locked,
       language: (r.language as string | undefined) ?? null,
+      description: ((r.description as string | undefined) ?? '').slice(0, 220),
+      // Same entitlement as playback: a locked item never gets a media URL. No view is counted for previews.
+      previewUrl: !locked && r.video_key ? this.storage.signedUrl('GET', r.video_key, 3600).url : null,
     };
   }
 
@@ -47,7 +51,12 @@ export class ContentService {
     const v = await this.viewer(userId);
     const pub = `status = 'published'`;
     const q = (where: string, order: string) => this.db.query(`select * from videos where ${pub} ${where} order by ${order} limit ${ROW_LIMIT}`);
-    const [main, trending, latest, hot, cont, ...langs] = await Promise.all([
+    const [mine, main, trending, latest, hot, cont, ...langs] = await Promise.all([
+      this.db.query(
+        `select 'like' as k, item_id from likes where user_id = $1 and item_type = 'video'
+         union all select 'list' as k, item_id from my_list where user_id = $1 and item_type = 'video'`,
+        [userId],
+      ),
       q('and flag_main', 'published_at desc'),
       q('and flag_trending', 'published_at desc'),
       q('and flag_latest', 'published_at desc'),
@@ -60,10 +69,12 @@ export class ContentService {
       ),
       ...LANGUAGES.map((l) => this.db.query(`select * from videos where ${pub} and language = $1 order by published_at desc limit ${ROW_LIMIT}`, [l])),
     ]);
-    const mk = (rows: any[]) => rows.map((r) => this.card(v, 'video', r));
+    const liked = new Set(mine.rows.filter((r) => r.k === 'like').map((r) => r.item_id as string));
+    const listed = new Set(mine.rows.filter((r) => r.k === 'list').map((r) => r.item_id as string));
+    const mk = (rows: any[]) => rows.map((r) => ({ ...this.card(v, 'video', r), liked: liked.has(r.id), inMyList: listed.has(r.id) }));
     const sections = [
       { key: 'latest_watch', title: 'Latest watch', items: mk(main.rows) },
-      { key: 'continue_watching', title: 'Continue watching', items: cont.rows.map((r) => ({ ...this.card(v, 'video', r), progressSec: r.position_sec as number })) },
+      { key: 'continue_watching', title: 'Continue watching', items: cont.rows.map((r) => ({ ...this.card(v, 'video', r), liked: liked.has(r.id), inMyList: listed.has(r.id), progressSec: r.position_sec as number })) },
       { key: 'trending', title: 'Trending', items: mk(trending.rows) },
       { key: 'latest', title: 'Latest', items: mk(latest.rows) },
       { key: 'hot', title: 'Hot', items: mk(hot.rows) },
