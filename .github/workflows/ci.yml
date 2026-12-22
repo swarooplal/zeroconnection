@@ -21,3 +21,5 @@ jobs:
       - run: npm run api:test
       - run: npm run admin:test
       - run: npm run admin:build
+      - run: npm run web:test
+      - run: npm run web:build

@@ -90,12 +90,16 @@ export class AdminService {
     };
   }
 
-  async listUsers(search: string, page: number) {
+  async listUsers(search: string, page: number, filter: 'all' | 'active' | 'expired' | 'blocked' = 'all') {
     const like = `%${search.replace(/[%_\\]/g, '\\$&')}%`;
+    const hasActive = `exists (select 1 from subscriptions s where s.user_id = u.id and s.status = 'active' and s.ends_at > now())`;
+    const hadAny = `exists (select 1 from subscriptions s where s.user_id = u.id)`;
+    const where = { all: 'true', active: `u.status = 'active' and ${hasActive}`, expired: `u.status = 'active' and not ${hasActive} and ${hadAny}`, blocked: `u.status = 'blocked'` }[filter];
     const r = await this.db.query(
       `select u.id, u.mobile, u.email, u.name, u.status, u.created_at,
-         (select p.name || '|' || s.ends_at::text from subscriptions s join plans p on p.id = s.plan_id where s.user_id = u.id and s.status = 'active' and s.ends_at > now() order by s.ends_at desc limit 1) as sub
-       from users u where u.status <> 'deleted' and ($1 = '%%' or u.mobile ilike $1 or u.email ilike $1 or u.name ilike $1)
+         (select p.name || '|' || s.ends_at::text || '|' || s.starts_at::text from subscriptions s join plans p on p.id = s.plan_id where s.user_id = u.id and s.status = 'active' and s.ends_at > now() order by s.ends_at desc limit 1) as sub,
+         (select p.name || '|' || s.ends_at::text || '|' || s.starts_at::text from subscriptions s join plans p on p.id = s.plan_id where s.user_id = u.id order by s.ends_at desc limit 1) as last_sub
+       from users u where u.status <> 'deleted' and (${where}) and ($1 = '%%' or u.mobile ilike $1 or u.email ilike $1 or u.name ilike $1)
        order by u.created_at desc limit 50 offset $2`,
       [like, (page - 1) * 50],
     );

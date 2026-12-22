@@ -5,7 +5,9 @@ Video streaming platform: customer apps (web + Android), an admin panel, and a N
 | Part | Folder | Status |
 |---|---|---|
 | Backend API (Node.js, TypeScript, Fastify, Postgres) | `apps/api` | Built and tested (68 automated tests) |
-| Admin web panel (React, TypeScript, Vite) | `apps/admin` | Built and tested (56 tests + real-browser run) |
+| Admin web panel (React, TypeScript, Vite) | `apps/admin` | Built and tested (58 tests + real-browser run) |
+| Customer web app (React, TypeScript, Vite, mobile responsive) | `apps/web` | Built and tested (18 tests + real-browser run at phone, tablet and desktop sizes) |
+| Shared logo and icons | `packages/ui` | Used by both web apps |
 | Customer web app (React) | `apps/web` | Not started |
 | Android app (React Native) | `apps/mobile` | Not started |
 
@@ -16,7 +18,7 @@ Designs live in Figma (customer + admin).
 You need **Node.js 20.6 or newer** and **PostgreSQL** installed (you will need the password you chose for the `postgres` user).
 
 1. Double-click **`setup.bat`**. It installs the packages, asks for your PostgreSQL password, creates the database and shows your admin email and password.
-2. Double-click **`start.bat`**. It starts the API and the admin panel and opens http://localhost:5174 .
+2. Double-click **`start.bat`**. It starts the API, the website (http://localhost:5173) and the admin panel (http://localhost:5174) and opens both. The login code (OTP) appears in the API window while SMS is in test mode.
 
 Close the two black windows to stop everything.
 
@@ -29,6 +31,16 @@ npm run api:dev             # API on http://localhost:4000 (reads apps/api/.env)
 ```
 
 With `SMS_PROVIDER=console` the login OTP is printed in the API window.
+
+## Run the customer website
+
+```
+npm run web:dev          # opens on http://localhost:5173
+npm run web:test
+npm run web:build
+```
+
+Sign in with a mobile number; in test mode the code is printed in the API console. With no Razorpay keys the checkout shows a "Complete test payment" button; with test keys set in `apps/api/.env` it opens the real Razorpay window.
 
 ## Run the admin panel
 

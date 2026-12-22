@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { Icon } from '@zc/ui';
 import { api } from '../api';
 import { useAuth } from '../auth';
 import { useDebounced, useLoad } from '../components/hooks';
@@ -7,7 +8,9 @@ import { ErrorBox, Field, Loading, Pager } from '../components/ui';
 import { dateOnly } from '../format';
 
 interface PlanLite { id: 'A' | 'B' | 'C'; name: string; validity_days: number; active: boolean }
-interface U { id: string; mobile: string | null; email: string | null; name: string; status: string; created_at: string; sub: string | null }
+interface U { id: string; mobile: string | null; email: string | null; name: string; status: string; created_at: string; sub: string | null; last_sub: string | null }
+type Filter = 'all' | 'active' | 'expired' | 'blocked';
+const FILTERS: [Filter, string][] = [['all', 'All'], ['active', 'Active'], ['expired', 'Expired'], ['blocked', 'Blocked']];
 
 function AddUser({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
   const { data } = useLoad(() => api<{ items: PlanLite[] }>('GET', '/admin/plans'), []);
@@ -61,29 +64,37 @@ export default function Users() {
   const [adding, setAdding] = useState(false);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
+  const [filter, setFilter] = useState<Filter>('all');
   const q = useDebounced(search.trim());
-  const { data, error, loading, reload } = useLoad(() => api<{ items: U[] }>('GET', `/admin/users?search=${encodeURIComponent(q)}&page=${page}`), [q, page]);
+  const { data, error, loading, reload } = useLoad(() => api<{ items: U[] }>('GET', `/admin/users?search=${encodeURIComponent(q)}&page=${page}&filter=${filter}`), [q, page, filter]);
   return (
     <>
       <div className="head">
         <h1>Users</h1>
-        <input type="search" placeholder="Search name, mobile or email" aria-label="Search users" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} style={{ maxWidth: 320 }} />
         {can('users') && <button className="btn" onClick={() => setAdding(true)}>Add user</button>}
       </div>
+      <div className="toolbar">
+        <div className="searchbox"><Icon name="search" size={18} /><input type="search" placeholder="Search by name, mobile or email" aria-label="Search users" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} /></div>
+        <div className="chips" role="group" aria-label="Filter users">
+          {FILTERS.map(([k, label]) => <button key={k} className={`chip${filter === k ? ' on' : ''}`} aria-pressed={filter === k} onClick={() => { setFilter(k); setPage(1); }}>{label}</button>)}
+        </div>
+      </div>
       <ErrorBox error={error} />
-      <div className="card">
+      <div className="card flush tablewrap">
         {loading && !data ? <Loading /> : !data?.items.length ? <div className="empty">No users found</div> : (
           <table>
-            <thead><tr><th>Name</th><th>Mobile / Email</th><th>Plan</th><th>Joined</th><th>Status</th><th /></tr></thead>
+            <thead><tr><th>Name</th><th>Mobile / Email</th><th>Plan</th><th>Subscription dates</th><th>Status</th><th>Actions</th></tr></thead>
             <tbody>{data.items.map((u) => {
-              const [plan, ends] = u.sub ? u.sub.split('|') : [null, null];
+              const [plan, ends, starts] = (u.sub ?? u.last_sub ?? '').split('|');
+              const active = !!u.sub;
+              const state = u.status === 'blocked' ? ['Blocked', 'pill'] : active ? ['Active', 'pill ok'] : u.last_sub ? ['Expired', 'pill outline'] : ['Free', 'pill outline'];
               return (
                 <tr key={u.id}>
-                  <td>{u.name || '—'}</td><td>{u.mobile ?? u.email}</td>
-                  <td>{plan ? <><span className="pill dark">{plan}</span><span className="muted small">until {dateOnly(ends)}</span></> : <span className="muted">None</span>}</td>
-                  <td>{dateOnly(u.created_at)}</td>
-                  <td><span className={`pill ${u.status === 'active' ? 'ok' : 'bad'}`}>{u.status}</span></td>
-                  <td><Link className="btn secondary small" to={`/users/${u.id}`}>View</Link></td>
+                  <td><strong style={{ fontWeight: 500 }}>{u.name || '—'}</strong></td><td>{u.mobile ?? u.email}</td>
+                  <td>{plan || <span className="muted">—</span>}</td>
+                  <td className="muted">{plan ? `${dateOnly(starts)} to ${dateOnly(ends)}` : 'No subscription'}</td>
+                  <td><span className={state[1]}>{state[0]}</span></td>
+                  <td><Link className="iconbtn" to={`/users/${u.id}`} aria-label={`View ${u.name || 'user'}`} title="View / edit"><Icon name="pencil" size={18} /></Link></td>
                 </tr>
               );
             })}</tbody>

@@ -17,6 +17,15 @@ const pay = async (u: { token: string }, planId: 'A' | 'B' | 'C') => {
   return { order: o.json, paymentId, confirm: c };
 };
 
+describe('dev payment shortcut', () => {
+  it('does not exist when Razorpay is configured (so it can never grant access in production)', async () => {
+    const u = await t.newUser();
+    const o = await t.call('POST', '/v1/payments/plan-order', { token: u.token, body: { planId: 'A' } });
+    expect((await t.call('POST', '/v1/payments/dev-complete', { token: u.token, body: { orderId: o.json.orderId } })).status).toBe(404);
+    expect((await t.call('GET', '/v1/me', { token: u.token })).json.subscription).toBeNull();
+  });
+});
+
 describe('playback gate', () => {
   it('free videos play for any signed-in user; paid ones need payment', async () => {
     const u = await t.newUser();

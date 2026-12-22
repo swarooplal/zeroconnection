@@ -44,13 +44,16 @@ describe('plans', () => {
 
 describe('users', () => {
   it('searches with the typed text (debounced) and lists plan + status', async () => {
-    const calls = mockApi({ 'GET /admin/users*': { body: { items: [{ id: 'u1', mobile: '+919876543210', email: null, name: 'Asha', status: 'blocked', created_at: '2026-01-01T00:00:00Z', sub: 'Plan B|2026-02-01T00:00:00Z' }] } } });
+    const calls = mockApi({ 'GET /admin/users*': { body: { items: [{ id: 'u1', mobile: '+919876543210', email: null, name: 'Asha', status: 'blocked', created_at: '2026-01-01T00:00:00Z', sub: 'Plan B|2026-03-01T00:00:00Z|2026-02-01T00:00:00Z', last_sub: null }] } } });
     renderAt(<Users />);
     expect(await screen.findByText('Asha')).toBeInTheDocument();
     expect(screen.getByText('Plan B')).toBeInTheDocument();
-    expect(screen.getByText('blocked')).toBeInTheDocument();
-    await userEvent.setup().type(screen.getByLabelText('Search users'), '98');
+    expect(within(screen.getByRole('row', { name: /Asha/ })).getByText('Blocked')).toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText('Search users'), '98');
     await waitFor(() => expect(calls.some((c) => c.path.includes('search=98'))).toBe(true));
+    await user.click(screen.getByRole('button', { name: 'Expired' }));
+    await waitFor(() => expect(calls.some((c) => c.path.includes('filter=expired'))).toBe(true));
   });
   it('shows an error when the API is unreachable', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('x'); }));

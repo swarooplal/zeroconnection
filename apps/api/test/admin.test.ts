@@ -243,6 +243,21 @@ describe('users, subscriptions, plans, dashboard', () => {
     expect((await t.call('GET', '/admin/users/00000000-0000-4000-8000-000000000000', { token: admin })).status).toBe(404);
   });
 
+  it('user list filters: active, expired, blocked', async () => {
+    const mk = async (name: string, mobile: string) => (await t.call('POST', '/admin/users', { token: admin, body: { name, mobile } })).json.id as string;
+    const act = await mk('Fil Active', '9876511111'), exp = await mk('Fil Expired', '9876522222'), blk = await mk('Fil Blocked', '9876533333');
+    const now = Date.now();
+    await t.call('POST', `/admin/users/${act}/subscriptions`, { token: admin, body: { planId: 'A', startsAt: new Date(now - 86400000).toISOString(), endsAt: new Date(now + 86400000 * 5).toISOString() } });
+    await t.db.query(`insert into subscriptions (user_id, plan_id, starts_at, ends_at) values ($1, 'A', now() - interval '20 days', now() - interval '1 day')`, [exp]);
+    await t.call('PATCH', `/admin/users/${blk}`, { token: admin, body: { status: 'blocked' } });
+    const names = async (f: string) => (await t.call('GET', `/admin/users?search=Fil%20&filter=${f}`, { token: admin })).json.items.map((x: any) => x.name).sort();
+    expect(await names('active')).toEqual(['Fil Active']);
+    expect(await names('expired')).toEqual(['Fil Expired']);
+    expect(await names('blocked')).toEqual(['Fil Blocked']);
+    expect((await names('all')).length).toBe(3);
+    expect((await t.call('GET', '/admin/users?filter=nonsense', { token: admin })).status).toBe(400);
+  });
+
   it('admin can add a user with a plan, who then signs in by OTP and has that plan', async () => {
     const end = new Date(Date.now() + 30 * 86400000).toISOString();
     const c = await t.call('POST', '/admin/users', { token: admin, body: { name: 'Added Ann', mobile: '98765 00011', planId: 'C', endsAt: end } });

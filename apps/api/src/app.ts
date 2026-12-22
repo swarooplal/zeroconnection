@@ -229,6 +229,14 @@ export async function buildApp(deps: Deps): Promise<{ app: FastifyInstance; serv
     return payments.confirmCheckout(req.user!.id, b.orderId, b.paymentId, b.signature);
   });
 
+  if (cfg.NODE_ENV !== 'production' && !cfg.RAZORPAY_KEY_SECRET) {
+    // Lets you test the whole buy flow locally before you have Razorpay test keys. Never registered in production.
+    app.post('/v1/payments/dev-complete', { preHandler: userAuth }, async (req) => {
+      const b = z.object({ orderId: z.string().min(5) }).parse(req.body);
+      return payments.devComplete(req.user!.id, b.orderId);
+    });
+  }
+
   // Razorpay -> server. Only a correctly signed webhook (or a signed checkout confirmation) can grant access.
   app.post('/v1/payments/webhook', async (req, reply) => {
     const sig = req.headers['x-razorpay-signature'];
@@ -296,8 +304,8 @@ export async function buildApp(deps: Deps): Promise<{ app: FastifyInstance; serv
 
   app.get('/admin/dashboard', { preHandler: anyAdmin }, async () => admin.dashboard());
   app.get('/admin/users', { preHandler: anyAdmin }, async (req) => {
-    const q = z.object({ search: z.string().max(100).default(''), page: z.coerce.number().int().min(1).default(1) }).parse(req.query);
-    return admin.listUsers(q.search, q.page);
+    const q = z.object({ search: z.string().max(100).default(''), page: z.coerce.number().int().min(1).default(1), filter: z.enum(['all', 'active', 'expired', 'blocked']).default('all') }).parse(req.query);
+    return admin.listUsers(q.search, q.page, q.filter);
   });
   app.post('/admin/users', { preHandler: adminAuth('owner', 'support') }, async (req) => {
     const b = z.object({

@@ -2,7 +2,10 @@
   "name": "zeroconnection",
   "private": true,
   "version": "0.1.0",
-  "workspaces": ["apps/*", "packages/*"],
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
     "api:dev": "npm run dev -w @zc/api",
     "api:test": "npm run test -w @zc/api",
@@ -10,6 +13,9 @@
     "api:migrate": "npm run migrate -w @zc/api",
     "admin:dev": "npm run dev -w @zc/admin",
     "admin:test": "npm run test -w @zc/admin",
-    "admin:build": "npm run build -w @zc/admin"
+    "admin:build": "npm run build -w @zc/admin",
+    "web:dev": "npm run dev -w @zc/web",
+    "web:test": "npm run test -w @zc/web",
+    "web:build": "npm run build -w @zc/web"
   }
 }

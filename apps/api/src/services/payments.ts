@@ -60,6 +60,15 @@ export class PaymentService {
     return this.statusFor(orderId);
   }
 
+  /** Local development only (no Razorpay secret, not production): completes an order without a real payment. */
+  async devComplete(userId: string, orderId: string) {
+    if (this.cfg.NODE_ENV === 'production' || this.cfg.RAZORPAY_KEY_SECRET) throw notFound('route_disabled');
+    const owner = await this.db.query('select user_id from payments where razorpay_order_id = $1', [orderId]);
+    if (!owner.rows[0] || owner.rows[0].user_id !== userId) throw notFound('order_not_found');
+    await this.markPaid(orderId, 'pay_dev_' + orderId.slice(-8), 'test');
+    return this.statusFor(orderId);
+  }
+
   async statusFor(orderId: string) {
     const r = await this.db.query('select status, purpose, plan_id, item_type, item_id from payments where razorpay_order_id = $1', [orderId]);
     return r.rows[0] ?? null;
