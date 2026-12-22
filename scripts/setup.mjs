@@ -3,6 +3,7 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline/promises';
+import { userInfo } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 
@@ -26,20 +27,32 @@ if (existsSync(envPath) && !process.argv.includes('--force')) {
 }
 
 console.log('\n=== ZeroConnection setup ===\n');
-console.log('This needs the password you chose for the "postgres" user when you installed PostgreSQL.');
-const password = process.env.ZC_PG_PASSWORD ?? (await ask('PostgreSQL password: '));
+const mac = process.platform === 'darwin';
+let user = process.env.ZC_PG_USER ?? 'postgres';
+let password;
+if (mac) {
+  // Postgres.app: the database user is your Mac user name and there is normally no password.
+  user = process.env.ZC_PG_USER ?? (await ask(`PostgreSQL user [${userInfo().username}]: `, userInfo().username));
+  password = process.env.ZC_PG_PASSWORD ?? (await ask('PostgreSQL password (just press Enter if you never set one): '));
+} else {
+  console.log('This needs the password you chose for the "postgres" user when you installed PostgreSQL.');
+  password = process.env.ZC_PG_PASSWORD ?? (await ask('PostgreSQL password: '));
+}
 const host = 'localhost';
 const port = Number(process.env.ZC_PG_PORT ?? (await ask('PostgreSQL port [5432]: ', '5432')));
 const DB = 'zeroconnection';
 
-const admin = new pg.Client({ host, port, user: 'postgres', password, database: 'postgres' });
+const admin = new pg.Client({ host, port, user, password: password || undefined, database: 'postgres' });
 try {
   await admin.connect();
 } catch (e) {
   const msg = String(e.message || e);
   console.error('\nCould not connect to PostgreSQL: ' + msg);
   if (/password authentication/i.test(msg)) console.error('-> The password is wrong. Try again with the password you set during the PostgreSQL install.');
-  else if (/ECONNREFUSED|timeout/i.test(msg)) console.error('-> PostgreSQL is not running (or uses another port). Open "Services" in Windows and start "postgresql-x64-..." then run setup again.');
+  else if (/ECONNREFUSED|timeout/i.test(msg)) console.error(mac
+    ? '-> PostgreSQL is not running. Open the Postgres.app (elephant icon), click "Initialize" or "Start", then run setup again.'
+    : '-> PostgreSQL is not running (or uses another port). Open "Services" in Windows and start "postgresql-x64-..." then run setup again.');
+  else if (/role .* does not exist/i.test(msg)) console.error('-> That PostgreSQL user does not exist. On a Mac use your Mac user name (shown in the question).');
   process.exit(1);
 }
 const exists = await admin.query('select 1 from pg_database where datname = $1', [DB]);
@@ -55,7 +68,7 @@ writeFileSync(
   envPath,
   `NODE_ENV=development
 PORT=4000
-DATABASE_URL=postgres://postgres:${encodeURIComponent(password)}@${host}:${port}/${DB}
+DATABASE_URL=postgres://${encodeURIComponent(user)}${password ? ':' + encodeURIComponent(password) : ''}@${host}:${port}/${DB}
 JWT_SECRET=${rnd(48)}
 OTP_PEPPER=${rnd(24)}
 MEDIA_SECRET=${rnd(48)}
@@ -82,5 +95,5 @@ Setup finished. Settings saved in apps/api/.env (keep that file private).
   Admin email:  ${adminEmail}
   Password:     ${adminPassword}
 
-Now double-click start.bat to run everything.
+Now run everything:  ${mac ? 'double-click start.command' : 'double-click start.bat'}
 `);

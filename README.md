@@ -32,6 +32,19 @@ npm run api:dev             # API on http://localhost:4000 (reads apps/api/.env)
 
 With `SMS_PROVIDER=console` the login OTP is printed in the API window.
 
+## Run on a Mac (macOS 12 Monterey or newer)
+
+1. Install **Node.js 20**: download the macOS `.pkg` from https://nodejs.org/dist/latest-v20.x/ and open it.
+2. Install **Postgres.app** (PostgreSQL 16): https://postgresapp.com/downloads.html . Move it to Applications, open it, click **Initialize**.
+3. Open **Terminal** and run:
+   ```
+   git clone https://github.com/swarooplal/zeroconnection
+   cd zeroconnection
+   bash setup.command
+   bash start.command
+   ```
+   `setup.command` asks for the PostgreSQL user (press Enter to accept your Mac user name) and a password (press Enter if you never set one). It prints the admin password once.
+
 ## Run the customer website
 
 ```
