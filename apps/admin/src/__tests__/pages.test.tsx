@@ -88,3 +88,32 @@ describe('user detail', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Not found');
   });
 });
+
+describe('add user', () => {
+  const plans = [{ id: 'A', name: 'Plan A', validity_days: 30, active: true }, { id: 'C', name: 'Gold', validity_days: 30, active: true }];
+  it('creates a user with a plan and sends an end date', async () => {
+    const calls = mockApi({ 'GET /admin/users': { body: { items: [] } }, 'GET /admin/plans': { body: { items: plans } }, 'POST /admin/users': { body: { id: 'u1' } } });
+    renderAt(<Users />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Add user' }));
+    const dlg = await screen.findByRole('dialog', { name: 'Add user' });
+    const save = within(dlg).getByRole('button', { name: 'Add user' });
+    expect(save).toBeDisabled();
+    const [name, mobile] = within(dlg).getAllByRole('textbox');
+    await user.type(name!, 'Ann'); await user.type(mobile!, '9876500011');
+    await within(dlg).findByRole('option', { name: 'Gold' });
+    await user.selectOptions(within(dlg).getByRole('combobox'), 'C');
+    await user.click(save);
+    await waitFor(() => expect(calls.find((c) => c.method === 'POST')).toBeTruthy());
+    const b = calls.find((c) => c.method === 'POST')!.body as any;
+    expect(b).toMatchObject({ name: 'Ann', mobile: '9876500011', planId: 'C' });
+    expect(new Date(b.endsAt).getTime()).toBeGreaterThan(Date.now() + 29 * 864e5);
+  });
+  it('is hidden for editors', async () => {
+    loggedInAs('editor');
+    mockApi({ 'GET /admin/users': { body: { items: [] } } });
+    renderAt(<Users />);
+    await screen.findByText('No users found');
+    expect(screen.queryByRole('button', { name: 'Add user' })).toBeNull();
+  });
+});

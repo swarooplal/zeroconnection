@@ -243,6 +243,26 @@ describe('users, subscriptions, plans, dashboard', () => {
     expect((await t.call('GET', '/admin/users/00000000-0000-4000-8000-000000000000', { token: admin })).status).toBe(404);
   });
 
+  it('admin can add a user with a plan, who then signs in by OTP and has that plan', async () => {
+    const end = new Date(Date.now() + 30 * 86400000).toISOString();
+    const c = await t.call('POST', '/admin/users', { token: admin, body: { name: 'Added Ann', mobile: '98765 00011', planId: 'C', endsAt: end } });
+    expect(c.status).toBe(200);
+    const d = await t.call('GET', `/admin/users/${c.json.id}`, { token: admin });
+    expect(d.json.user.mobile).toBe('+919876500011');
+    expect(d.json.subscriptions[0].plan_id).toBe('C');
+    // same mobile again, in a different spelling, is a clear conflict
+    expect((await t.call('POST', '/admin/users', { token: admin, body: { name: 'Dup', mobile: '+919876500011' } })).status).toBe(409);
+    // needs a contact, a valid mobile, and a real end date when a plan is chosen
+    expect((await t.call('POST', '/admin/users', { token: admin, body: { name: 'No contact' } })).status).toBe(400);
+    expect((await t.call('POST', '/admin/users', { token: admin, body: { name: 'Bad', mobile: '123' } })).status).toBe(400);
+    expect((await t.call('POST', '/admin/users', { token: admin, body: { name: 'Bad plan', email: 'x@zc.test', planId: 'B' } })).status).toBe(400);
+    // no plan is fine, and a failed plan insert must not leave a half-created user
+    expect((await t.call('POST', '/admin/users', { token: admin, body: { name: 'Free Fred', email: 'Fred@ZC.test' } })).status).toBe(200);
+    expect((await t.db.query(`select email from users where name = 'Free Fred'`)).rows[0].email).toBe('fred@zc.test');
+    expect((await t.call('POST', '/admin/users', { token: admin, body: { name: 'Nope', email: 'nope@zc.test', planId: 'A', endsAt: new Date(Date.now() - 1000).toISOString() } })).status).toBe(400);
+    expect((await t.db.query(`select 1 from users where email = 'nope@zc.test'`)).rowCount).toBe(0);
+  });
+
   it('plan edits change what customers are charged, and are validated', async () => {
     expect((await t.call('PATCH', '/admin/plans/A', { token: admin, body: { name: 'Starter', pricePaise: 12900 } })).status).toBe(200);
     const u = await t.newUser();

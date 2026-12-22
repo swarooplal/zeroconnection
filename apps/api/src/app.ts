@@ -299,6 +299,17 @@ export async function buildApp(deps: Deps): Promise<{ app: FastifyInstance; serv
     const q = z.object({ search: z.string().max(100).default(''), page: z.coerce.number().int().min(1).default(1) }).parse(req.query);
     return admin.listUsers(q.search, q.page);
   });
+  app.post('/admin/users', { preHandler: adminAuth('owner', 'support') }, async (req) => {
+    const b = z.object({
+      name: z.string().trim().min(1).max(80),
+      mobile: z.string().trim().max(20).optional(),
+      email: z.string().trim().email().max(200).optional(),
+      planId: z.enum(['A', 'B', 'C']).optional(),
+      startsAt: date.optional(),
+      endsAt: date.optional(),
+    }).parse(req.body);
+    return admin.createUser(req.admin!.id, b);
+  });
   app.get('/admin/users/:id', { preHandler: anyAdmin }, async (req) => admin.getUser(uuid.parse((req.params as any).id)));
   app.patch('/admin/users/:id', { preHandler: adminAuth('owner', 'support') }, async (req) => {
     const b = z.object({ name: z.string().trim().min(1).max(80).optional(), status: z.enum(['active', 'blocked']).optional() }).parse(req.body);

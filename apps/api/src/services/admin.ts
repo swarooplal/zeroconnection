@@ -1,7 +1,8 @@
 import bcrypt from 'bcryptjs';
 import type { Config } from '../config.js';
-import type { Db } from '../db.js';
-import { badRequest, forbidden, notFound, unauthorized } from '../lib/errors.js';
+import { tx, type Db } from '../db.js';
+import { badRequest, conflict, forbidden, notFound, unauthorized } from '../lib/errors.js';
+import { normalizeMobile } from '../lib/crypto.js';
 import { signAdminToken } from '../lib/tokens.js';
 import type { ItemType } from '../domain/entitlement.js';
 import { TABLE } from './access.js';
@@ -109,6 +110,35 @@ export class AdminService {
     ]);
     if (!u.rows[0]) throw notFound('user_not_found');
     return { user: u.rows[0], subscriptions: subs.rows, payments: pays.rows };
+  }
+
+  async createUser(adminId: string, input: { name: string; mobile?: string; email?: string; planId?: string; startsAt?: Date; endsAt?: Date }) {
+    const mobile = input.mobile ? normalizeMobile(input.mobile) : null;
+    if (input.mobile && !mobile) throw badRequest('invalid_mobile', 'Enter a valid 10-digit Indian mobile number');
+    const email = input.email ? input.email.trim().toLowerCase() : null;
+    if (!mobile && !email) throw badRequest('contact_required', 'Enter a mobile number or an email');
+    if (input.planId) {
+      const startsAt = input.startsAt ?? new Date();
+      if (!input.endsAt || !(input.endsAt > startsAt)) throw badRequest('invalid_dates', 'End date must be after start date');
+      const plan = await this.db.query('select 1 from plans where id = $1', [input.planId]);
+      if (!plan.rowCount) throw notFound('plan_not_found');
+    }
+    const id = await tx(this.db, async (c) => {
+      let uid: string;
+      try {
+        const r = await c.query('insert into users (mobile, email, name) values ($1, $2, $3) returning id', [mobile, email, input.name]);
+        uid = r.rows[0]!.id as string;
+      } catch (e: any) {
+        if (e?.code === '23505') throw conflict('user_exists', 'A user with this mobile or email already exists');
+        throw e;
+      }
+      if (input.planId) {
+        await c.query('insert into subscriptions (user_id, plan_id, starts_at, ends_at) values ($1, $2, $3, $4)', [uid, input.planId, input.startsAt ?? new Date(), input.endsAt]);
+      }
+      return uid;
+    });
+    await this.audit(adminId, 'user.create', 'user', id, { planId: input.planId ?? null });
+    return { id };
   }
 
   async updateUser(adminId: string, id: string, patch: { name?: string; status?: 'active' | 'blocked' }) {
